@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, model_validator
+
+
+class ListItemInfo(BaseModel):
+    list_item_id: str
+    list_item_code: str
+    list_item_name: str
+
+
+class ForecastDataRowOut(BaseModel):
+    id: str
+    sort_order: int
+    row_type: Literal["data"]
+    list_item_id: str
+    list_item_name: str
+    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned
+    actuals: dict[int, Decimal]   # period_key (YYYYMM) → actual
+
+
+class ForecastSumRowOut(BaseModel):
+    id: str
+    sort_order: int
+    row_type: Literal["sum"]
+    label: str
+    use_range: bool
+    excluded_row_ids: list[str]
+    flow_type: str | None = None
+
+
+ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut
+
+
+class ForecastPlanOut(BaseModel):
+    start_year: int
+    start_month: int
+    end_year: int
+    end_month: int
+    rows: list[ForecastRowOut]
+
+
+# ---- Save payload ----
+
+class ForecastDataRowIn(BaseModel):
+    id: str | None = None
+    row_type: Literal["data"]
+    sort_order: int
+    list_item_id: str
+    list_item_name: str
+    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned_amount
+
+
+class ForecastSumRowIn(BaseModel):
+    id: str | None = None
+    row_type: Literal["sum"]
+    sort_order: int
+    label: str
+    use_range: bool = True
+    excluded_row_ids: list[str] = []
+    flow_type: str | None = None
+
+
+ForecastRowIn = ForecastDataRowIn | ForecastSumRowIn
+
+
+class ForecastPlanSaveRequest(BaseModel):
+    start_year: int
+    start_month: int
+    end_year: int
+    end_month: int
+    rows: list[ForecastRowIn]
+
+    @model_validator(mode="after")
+    def check_range(self) -> "ForecastPlanSaveRequest":
+        if (self.start_year, self.start_month) > (self.end_year, self.end_month):
+            raise ValueError("start_year/month must be <= end_year/month")
+        return self

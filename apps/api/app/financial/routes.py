@@ -1,0 +1,640 @@
+from __future__ import annotations
+
+import logging
+from decimal import Decimal
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
+
+from app.auth.dependencies import get_current_user
+from app.core.errors import AppError
+from app.datasources.repository import DatasourceRepository
+from app.datasources.sqlserver import SqlServerConnectionConfig, build_connection_string
+from app.db.context import set_app_context
+from app.db.session import get_db
+from app.financial.compute import compute_rows
+from app.financial.models import FinancialPlan, FinancialPlanRow, FinancialScenario
+from app.financial.schemas import (
+    AccountInfo,
+    BreakEvenMonthPoint,
+    BreakEvenOut,
+    CostBreakdownItem,
+    DashboardOut,
+    ExpenseItemInfo,
+    FinancialDataRowIn,
+    FinancialFormulaRowIn,
+    FinancialPlanOut,
+    FinancialPlanSaveRequest,
+    FinancialPlanWithRowsOut,
+    FlowRowSummary,
+    MonthlyFlowPoint,
+    FinancialRowOut,
+    FinancialScenarioCreate,
+    FinancialScenarioOut,
+    FinancialScenarioPatch,
+    RowReorderItem,
+    SensitivityRow,
+)
+from app.rbac.service import RbacService
+from app.security.secrets import StoredSecret, get_secret_provider
+from app.users.models import User
+
+router = APIRouter(tags=["financial"])
+
+_VIEW_PERM = "financial_analysis.view"
+_EDIT_PERM = "financial_analysis.edit"
+
+
+def _get_tid(
+    tenant_id: Annotated[UUID | None, Query()] = None,
+    actor: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UUID:
+    if actor.tenant_id is not None:
+        return actor.tenant_id
+    if actor.is_internal_admin and tenant_id is not None:
+        set_app_context(db, user_id=actor.id, tenant_id=tenant_id, is_internal_admin=True)
+        return tenant_id
+    raise AppError("Tenant context required", status_code=400, code="tenant_context_required")
+
+
+def _check_perm(db: Session, actor: User, perm: str) -> None:
+    if not RbacService(db).has_permission(actor, perm):
+        raise AppError("Forbidden", status_code=403, code="forbidden")
+
+
+def _get_plan_or_404(db: Session, plan_id: UUID, tid: UUID) -> FinancialPlan:
+    plan = db.scalar(
+        select(FinancialPlan).where(
+            FinancialPlan.id == plan_id,
+            FinancialPlan.tenant_id == str(tid),
+        )
+    )
+    if not plan:
+        raise AppError("Plan not found", status_code=404, code="not_found")
+    return plan
+
+
+def _get_sql_conn(db: Session, tid: UUID):
+    """Return a pyodbc connection or None if no active datasource."""
+    repo = DatasourceRepository(db)
+    active = [ds for ds in repo.list_for_tenant(tid) if ds.is_active]
+    if not active:
+        return None
+    ds = active[0]
+    password = ""
+    if not ds.use_windows_auth:
+        password = get_secret_provider().reveal(
+            StoredSecret(secret_ref=ds.secret_ref, encrypted_payload=ds.encrypted_payload)
+        )
+    config = SqlServerConnectionConfig(
+        server_host=ds.server_host, port=ds.port, instance_name=ds.instance_name,
+        database_name=ds.database_name, username=ds.username, password=password,
+        use_windows_auth=ds.use_windows_auth, encrypt_connection=ds.encrypt_connection,
+        trust_server_certificate=ds.trust_server_certificate,
+    )
+    try:
+        import pyodbc
+        return pyodbc.connect(build_connection_string(config), timeout=10)
+    except Exception:
+        return None
+
+
+def _build_row_out(computed: dict) -> FinancialRowOut:
+    from app.financial.schemas import FinancialHeaderRowOut, FinancialDataRowOut, FinancialFormulaRowOut, AccountConfigItem, RowFormatConfig
+    rt = computed["row_type"]
+    rf_raw = computed.get("row_format")
+    row_fmt = RowFormatConfig(**rf_raw) if rf_raw else None
+    base = dict(
+        id=computed["id"], sort_order=computed["sort_order"], name=computed["name"],
+        row_format=row_fmt, flow_type=computed.get("flow_type"),
+    )
+    if rt == "header":
+        return FinancialHeaderRowOut(row_type="header", **base)
+    if rt == "data":
+        cfg = [AccountConfigItem(**c) for c in (computed["account_config"] or [])]
+        return FinancialDataRowOut(
+            row_type="data", account_config=cfg,
+            plan=computed["plan"], actual=computed["actual"],
+            cost_type=computed.get("cost_type"), **base,
+        )
+    return FinancialFormulaRowOut(
+        row_type="formula", formula=computed["formula"] or "",
+        plan=computed["plan"], actual=computed["actual"],
+        **base,
+    )
+
+
+# ---- Plan CRUD ----
+
+@router.get("/plans", response_model=list[FinancialPlanOut])
+def list_plans(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> list[FinancialPlanOut]:
+    _check_perm(db, actor, _VIEW_PERM)
+    plans = list(db.scalars(select(FinancialPlan).where(FinancialPlan.tenant_id == str(tid)).order_by(FinancialPlan.year.desc())))
+    return [FinancialPlanOut(id=str(p.id), year=p.year, tax_rate=p.tax_rate) for p in plans]
+
+
+@router.get("/plans/{plan_id}", response_model=FinancialPlanWithRowsOut)
+def get_plan(
+    plan_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> FinancialPlanWithRowsOut:
+    _check_perm(db, actor, _VIEW_PERM)
+    plan = _get_plan_or_404(db, plan_id, tid)
+    db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id)))
+    sql_conn = _get_sql_conn(db, tid)
+    try:
+        computed = compute_rows(db_rows, plan.year, sql_conn)
+    except Exception:
+        computed = compute_rows(db_rows, plan.year, None)
+    finally:
+        if sql_conn:
+            sql_conn.close()
+    return FinancialPlanWithRowsOut(
+        id=str(plan.id), year=plan.year, tax_rate=plan.tax_rate,
+        rows=[_build_row_out(r) for r in computed],
+    )
+
+
+@router.put("/plans")
+def save_plan(
+    body: FinancialPlanSaveRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+):
+    _check_perm(db, actor, _EDIT_PERM)
+    result = _save_plan_impl(body, db, actor, tid)
+    return JSONResponse(content=result.model_dump(mode="json"))
+
+
+def _save_plan_impl(body, db, actor, tid):
+    # Upsert plan
+    plan = db.scalar(
+        select(FinancialPlan).where(
+            FinancialPlan.tenant_id == str(tid),
+            FinancialPlan.year == body.year,
+        )
+    )
+    if plan is None:
+        plan = FinancialPlan(id=uuid4(), tenant_id=tid, year=body.year, tax_rate=body.tax_rate)
+        db.add(plan)
+        db.flush()
+    else:
+        db.execute(
+            update(FinancialPlan).where(FinancialPlan.id == plan.id).values(tax_rate=body.tax_rate)
+        )
+
+    plan_id = plan.id
+
+    # Upsert rows
+    existing: dict[UUID, FinancialPlanRow] = {
+        r.id: r for r in db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id))
+    }
+    payload_ids = {UUID(r.id) for r in body.rows if r.id}
+
+    for eid in set(existing.keys()) - payload_ids:
+        db.delete(existing[eid])
+
+    for row_in in body.rows:
+        row_id = UUID(row_in.id) if row_in.id else uuid4()
+        if row_id in existing:
+            vals = _row_update_vals(row_in)
+            db.execute(update(FinancialPlanRow).where(FinancialPlanRow.id == row_id).values(**vals))
+        else:
+            db.add(_make_row(row_id, plan_id, row_in))
+
+    db.flush()
+
+    db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id)))
+    sql_conn = _get_sql_conn(db, tid)
+    try:
+        computed = compute_rows(db_rows, body.year, sql_conn)
+    except Exception:
+        # SQL Server query failed — fall back to zeros (stub mode)
+        computed = compute_rows(db_rows, body.year, None)
+    finally:
+        if sql_conn:
+            sql_conn.close()
+
+    db.commit()
+    return FinancialPlanWithRowsOut(
+        id=str(plan_id), year=body.year, tax_rate=body.tax_rate,
+        rows=[_build_row_out(r) for r in computed],
+    )
+
+
+@router.delete("/plans/{plan_id}", status_code=204)
+def delete_plan(
+    plan_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> None:
+    _check_perm(db, actor, _EDIT_PERM)
+    plan = _get_plan_or_404(db, plan_id, tid)
+    db.delete(plan)
+    db.commit()
+
+
+# ---- Row reorder ----
+
+@router.patch("/plans/{plan_id}/rows/reorder", status_code=204)
+def reorder_rows(
+    plan_id: UUID,
+    body: list[RowReorderItem],
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> None:
+    _check_perm(db, actor, _EDIT_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+    for item in body:
+        db.execute(
+            update(FinancialPlanRow)
+            .where(FinancialPlanRow.id == UUID(item.id), FinancialPlanRow.plan_id == plan_id)
+            .values(sort_order=item.sort_order)
+        )
+    db.commit()
+
+
+# ---- Scenarios ----
+
+@router.get("/plans/{plan_id}/scenarios", response_model=list[FinancialScenarioOut])
+def list_scenarios(
+    plan_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> list[FinancialScenarioOut]:
+    _check_perm(db, actor, _VIEW_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+    rows = list(db.scalars(select(FinancialScenario).where(FinancialScenario.plan_id == plan_id)))
+    return [_scenario_out(s) for s in rows]
+
+
+@router.post("/plans/{plan_id}/scenarios", response_model=FinancialScenarioOut)
+def create_scenario(
+    plan_id: UUID,
+    body: FinancialScenarioCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> FinancialScenarioOut:
+    _check_perm(db, actor, _EDIT_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+    s = FinancialScenario(id=uuid4(), plan_id=plan_id, **body.model_dump())
+    db.add(s)
+    db.commit()
+    return _scenario_out(s)
+
+
+@router.patch("/plans/{plan_id}/scenarios/{scenario_id}", response_model=FinancialScenarioOut)
+def update_scenario(
+    plan_id: UUID,
+    scenario_id: UUID,
+    body: FinancialScenarioPatch,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> FinancialScenarioOut:
+    _check_perm(db, actor, _EDIT_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+    s = db.scalar(select(FinancialScenario).where(FinancialScenario.id == scenario_id, FinancialScenario.plan_id == plan_id))
+    if not s:
+        raise AppError("Scenario not found", status_code=404, code="not_found")
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    if updates:
+        db.execute(update(FinancialScenario).where(FinancialScenario.id == scenario_id).values(**updates))
+        db.commit()
+        db.refresh(s)
+    return _scenario_out(s)
+
+
+@router.delete("/plans/{plan_id}/scenarios/{scenario_id}", status_code=204)
+def delete_scenario(
+    plan_id: UUID,
+    scenario_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> None:
+    _check_perm(db, actor, _EDIT_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+    db.execute(delete(FinancialScenario).where(FinancialScenario.id == scenario_id, FinancialScenario.plan_id == plan_id))
+    db.commit()
+
+
+# ---- Account lookup (SQL Server Account table) ----
+
+def _fix_str(s) -> str:
+    """Fix Vietnamese mojibake: UTF-8 bytes decoded as Latin-1 by ODBC driver."""
+    if not s:
+        return ""
+    if isinstance(s, bytes):
+        try:
+            return s.decode("utf-8")
+        except UnicodeDecodeError:
+            return s.decode("latin-1", errors="replace")
+    try:
+        return s.encode("latin-1").decode("utf-8")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        return s
+
+
+@router.get("/accounts/search", response_model=list[AccountInfo])
+def search_accounts(
+    q: Annotated[str, Query(min_length=1)],
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> list[AccountInfo]:
+    _check_perm(db, actor, _VIEW_PERM)
+    sql_conn = _get_sql_conn(db, tid)
+    if not sql_conn:
+        return []
+    try:
+        rows = sql_conn.execute(
+            "SELECT TOP 20 AccountNumber, AccountName FROM Account "
+            "WHERE AccountNumber LIKE ? OR AccountName LIKE ? "
+            "ORDER BY AccountNumber",
+            f"{q}%", f"%{q}%",
+        ).fetchall()
+        return [
+            AccountInfo(account_number=r.AccountNumber, account_name=_fix_str(r.AccountName))
+            for r in rows
+        ]
+    except Exception:
+        return []
+    finally:
+        sql_conn.close()
+
+
+@router.get("/expense-items/tree", response_model=list[ExpenseItemInfo])
+def list_expense_items(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> list[ExpenseItemInfo]:
+    _check_perm(db, actor, _VIEW_PERM)
+    sql_conn = _get_sql_conn(db, tid)
+    if not sql_conn:
+        return []
+    try:
+        rows = sql_conn.execute(
+            "SELECT ExpenseItemID, ExpenseItemCode, ExpenseItemName, ParentID "
+            "FROM ExpenseItem "
+            "ORDER BY ExpenseItemCode"
+        ).fetchall()
+        return [
+            ExpenseItemInfo(
+                id=str(r.ExpenseItemID),
+                code=_fix_str(r.ExpenseItemCode),
+                name=_fix_str(r.ExpenseItemName),
+                parent_id=str(r.ParentID) if r.ParentID else None,
+            )
+            for r in rows
+        ]
+    except Exception:
+        logger.exception("Failed to load ExpenseItem tree")
+        return []
+    finally:
+        sql_conn.close()
+
+
+# ---- Helpers ----
+
+def _row_update_vals(row_in) -> dict:
+    fmt = row_in.row_format.model_dump() if row_in.row_format else None
+    base = {
+        "sort_order": row_in.sort_order, "name": row_in.name, "row_format": fmt,
+        "flow_type": row_in.flow_type if hasattr(row_in, "flow_type") else None,
+    }
+    if isinstance(row_in, FinancialDataRowIn):
+        plan = row_in.plan
+        return {
+            **base,
+            "account_config": [c.model_dump() for c in row_in.account_config],
+            "cost_type": row_in.cost_type,
+            "formula": None,
+            "m01": plan.get(1), "m02": plan.get(2), "m03": plan.get(3),
+            "m04": plan.get(4), "m05": plan.get(5), "m06": plan.get(6),
+            "m07": plan.get(7), "m08": plan.get(8), "m09": plan.get(9),
+            "m10": plan.get(10), "m11": plan.get(11), "m12": plan.get(12),
+        }
+    if isinstance(row_in, FinancialFormulaRowIn):
+        return {**base, "formula": row_in.formula, "account_config": None, "cost_type": None,
+                "m01": None, "m02": None, "m03": None, "m04": None, "m05": None, "m06": None,
+                "m07": None, "m08": None, "m09": None, "m10": None, "m11": None, "m12": None}
+    # header
+    return {**base, "account_config": None, "formula": None, "cost_type": None,
+            "m01": None, "m02": None, "m03": None, "m04": None, "m05": None, "m06": None,
+            "m07": None, "m08": None, "m09": None, "m10": None, "m11": None, "m12": None}
+
+
+def _make_row(row_id: UUID, plan_id: UUID, row_in) -> FinancialPlanRow:
+    vals = _row_update_vals(row_in)
+    return FinancialPlanRow(id=row_id, plan_id=plan_id, row_type=row_in.row_type, **vals)
+
+
+def _scenario_out(s: FinancialScenario) -> FinancialScenarioOut:
+    return FinancialScenarioOut(
+        id=str(s.id), plan_id=str(s.plan_id), name=s.name, base_type=s.base_type,
+        adj_revenue=s.adj_revenue, adj_cogs=s.adj_cogs, adj_opex=s.adj_opex,
+        adj_fin_income=s.adj_fin_income, adj_fin_expense=s.adj_fin_expense,
+    )
+
+
+# ---- Dashboard ----
+
+_ZERO = Decimal("0")
+_HUNDRED = Decimal("100")
+
+
+def _sum_months(vals: dict, months: list[int]):
+    return sum((vals.get(m) or Decimal("0")) for m in months)
+
+
+def _pct(numerator, denominator):
+    if not denominator:
+        return Decimal("0")
+    return (Decimal(str(numerator)) / Decimal(str(denominator)) * _HUNDRED).quantize(Decimal("0.01"))
+
+
+@router.get("/dashboard", response_model=DashboardOut)
+def get_dashboard(
+    plan_id: Annotated[UUID, Query()],
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> DashboardOut:
+    _check_perm(db, actor, _VIEW_PERM)
+    plan = _get_plan_or_404(db, plan_id, tid)
+
+    db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id)))
+    sql_conn = _get_sql_conn(db, tid)
+    try:
+        computed = compute_rows(db_rows, plan.year, sql_conn)
+    except Exception:
+        computed = compute_rows(db_rows, plan.year, None)
+    finally:
+        if sql_conn:
+            sql_conn.close()
+
+    all_months = list(range(1, 13))
+    thu_rows = [r for r in computed if r.get("flow_type") == "thu"]
+    chi_rows = [r for r in computed if r.get("flow_type") == "chi"]
+
+    def _flow_summary(r: dict) -> FlowRowSummary:
+        p_total = _sum_months(r["plan"], all_months)
+        a_total = _sum_months(r["actual"], all_months)
+        return FlowRowSummary(
+            name=r["name"],
+            plan={m: r["plan"].get(m, Decimal("0")) for m in all_months},
+            actual={m: r["actual"].get(m, Decimal("0")) for m in all_months},
+            plan_total=p_total,
+            actual_total=a_total,
+            achievement_pct=_pct(a_total, p_total),
+        )
+
+    total_thu_plan = sum(_sum_months(r["plan"], all_months) for r in thu_rows)
+    total_thu_actual = sum(_sum_months(r["actual"], all_months) for r in thu_rows)
+    total_chi_plan = sum(_sum_months(r["plan"], all_months) for r in chi_rows)
+    total_chi_actual = sum(_sum_months(r["actual"], all_months) for r in chi_rows)
+
+    monthly: list[MonthlyFlowPoint] = []
+    for m in all_months:
+        tp = sum((r["plan"].get(m) or Decimal("0")) for r in thu_rows)
+        ta = sum((r["actual"].get(m) or Decimal("0")) for r in thu_rows)
+        cp = sum((r["plan"].get(m) or Decimal("0")) for r in chi_rows)
+        ca = sum((r["actual"].get(m) or Decimal("0")) for r in chi_rows)
+        monthly.append(MonthlyFlowPoint(
+            month=m, thu_plan=tp, thu_actual=ta,
+            chi_plan=cp, chi_actual=ca,
+            net_plan=tp - cp, net_actual=ta - ca,
+        ))
+
+    return DashboardOut(
+        plan_id=str(plan_id),
+        thu_rows=[_flow_summary(r) for r in thu_rows],
+        chi_rows=[_flow_summary(r) for r in chi_rows],
+        total_thu_plan=total_thu_plan,
+        total_thu_actual=total_thu_actual,
+        total_chi_plan=total_chi_plan,
+        total_chi_actual=total_chi_actual,
+        net_plan=total_thu_plan - total_chi_plan,
+        net_actual=total_thu_actual - total_chi_actual,
+        monthly=monthly,
+    )
+
+
+# ---- Break-even ----
+
+@router.get("/breakeven", response_model=BreakEvenOut)
+def get_breakeven(
+    plan_id: Annotated[UUID, Query()],
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> BreakEvenOut:
+    _check_perm(db, actor, _VIEW_PERM)
+    _get_plan_or_404(db, plan_id, tid)
+
+    db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id)))
+    sql_conn = _get_sql_conn(db, tid)
+    try:
+        computed = compute_rows(db_rows, _get_plan_or_404(db, plan_id, tid).year, sql_conn)
+    except Exception:
+        computed = compute_rows(db_rows, _get_plan_or_404(db, plan_id, tid).year, None)
+    finally:
+        if sql_conn:
+            sql_conn.close()
+
+    all_months = list(range(1, 13))
+
+    # Revenue = aggregate of ALL rows tagged flow_type="thu"
+    thu_rows = [r for r in computed if r.get("flow_type") == "thu"]
+    fc_rows = [r for r in computed if r.get("cost_type") == "fixed" and r["row_type"] == "data"]
+    vc_rows = [r for r in computed if r.get("cost_type") == "variable" and r["row_type"] == "data"]
+
+    has_thu = len(thu_rows) > 0
+
+    def _thu_month(m: int, field: str) -> Decimal:
+        return sum((r[field].get(m) or Decimal("0")) for r in thu_rows)
+
+    fc_annual = sum(_sum_months(r["plan"], all_months) for r in fc_rows)
+    vc_annual = sum(_sum_months(r["plan"], all_months) for r in vc_rows)
+    revenue_annual = sum(_sum_months(r["plan"], all_months) for r in thu_rows)
+
+    vc_ratio = (vc_annual / revenue_annual).quantize(Decimal("0.0001")) if revenue_annual > 0 else Decimal("0")
+    denominator = Decimal("1") - vc_ratio
+    bep = (fc_annual / denominator).quantize(Decimal("0.01")) if denominator > 0 else Decimal("0")
+
+    actual_ytd = sum(_sum_months(r["actual"], all_months) for r in thu_rows)
+    mos_pct = _pct(actual_ytd - bep, actual_ytd) if actual_ytd > 0 else None
+
+    if not has_thu:
+        status = "no_data"
+    elif actual_ytd >= bep and actual_ytd > 0:
+        status = "achieved"
+    else:
+        status = "not_achieved"
+
+    cum_plan = Decimal("0")
+    cum_actual = Decimal("0")
+    cumulative: list[BreakEvenMonthPoint] = []
+    for m in all_months:
+        rp = _thu_month(m, "plan")
+        ra = _thu_month(m, "actual")
+        cum_plan += rp
+        cum_actual += ra
+        cumulative.append(BreakEvenMonthPoint(
+            month=m, revenue_plan=rp, revenue_actual=ra,
+            cumulative_plan=cum_plan, cumulative_actual=cum_actual, bep=bep,
+        ))
+
+    total_fc = fc_annual or Decimal("1")
+    total_vc = vc_annual or Decimal("1")
+    fc_breakdown = [
+        CostBreakdownItem(name=r["name"], amount=_sum_months(r["plan"], all_months),
+                          pct=_pct(_sum_months(r["plan"], all_months), total_fc))
+        for r in fc_rows
+    ]
+    vc_breakdown = [
+        CostBreakdownItem(name=r["name"], amount=_sum_months(r["plan"], all_months),
+                          pct=_pct(_sum_months(r["plan"], all_months), total_vc))
+        for r in vc_rows
+    ]
+
+    sensitivity = []
+    for adj in [-30, -20, -10, 0, 10, 20, 30]:
+        adj_dec = Decimal(str(adj)) / _HUNDRED
+        fc_adj = fc_annual * (Decimal("1") + adj_dec)
+        bep_adj = (fc_adj / denominator).quantize(Decimal("0.01")) if denominator > 0 else Decimal("0")
+        sensitivity.append(SensitivityRow(fc_adj_pct=adj, bep=bep_adj))
+
+    return BreakEvenOut(
+        plan_id=str(plan_id),
+        bep=bep,
+        mos_pct=mos_pct,
+        actual_ytd=actual_ytd,
+        status=status,
+        fc_annual=fc_annual,
+        vc_ratio=vc_ratio,
+        cumulative_monthly=cumulative,
+        fc_breakdown=fc_breakdown,
+        vc_breakdown=vc_breakdown,
+        sensitivity=sensitivity,
+    )

@@ -1,0 +1,21 @@
+{
+  "surveyed_at": "2026-05-13",
+  "source_url": "https://hcw.com.vn/p/BF_gCvYT184XhkJ3JQnuNoo",
+  "module": "Phan tich tai chinh",
+  "screenshots": [
+    "financial-2026-05-13-du-bao-pl.png",
+    "financial-2026-05-13-du-bao-pl-lower.png",
+    "financial-2026-05-13-dashboard-pl.png",
+    "financial-2026-05-13-dashboard-pl-lower.png",
+    "financial-2026-05-13-diem-hoa-von.png",
+    "financial-2026-05-13-gia-dinh-tai-chinh.png",
+    "financial-2026-05-13-gia-dinh-tai-chinh-lower.png"
+  ],
+  "notes": [
+    "Module co 4 tab: Du bao P&L, Dashboard P&L, Diem Hoa Von, Gia dinh Tai chinh.",
+    "Du bao P&L la bang 12 thang voi doanh thu, COGS, loi nhuan gop, bien loi nhuan gop va OPEX.",
+    "Dashboard P&L hien KPI ke hoach/thuc te, chart doanh thu/loi nhuan, bien loi nhuan va co cau doanh thu/chi phi.",
+    "Diem Hoa Von hien BEP, MOS va bang/chart doanh thu luy ke so voi muc hoa von.",
+    "Gia dinh Tai chinh la Financial Scenario Simulator voi sliders cho doanh thu, COGS, OPEX, thu nhap/chi phi tai chinh."
+  ]
+}

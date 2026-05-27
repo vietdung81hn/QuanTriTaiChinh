@@ -1,0 +1,19 @@
+{
+  "surveyed_at": "2026-05-13",
+  "source_url": "https://hcw.com.vn/p/BF_gCvYT184XhkJ3JQnuNoo",
+  "module": "Du bao dong tien",
+  "screenshots": [
+    "forecast-2026-05-13-ke-hoach.png",
+    "forecast-2026-05-13-ke-hoach-lower.png",
+    "forecast-2026-05-13-ke-hoach-bottom.png",
+    "forecast-2026-05-13-dashboard.png",
+    "forecast-2026-05-13-dashboard-lower.png",
+    "forecast-2026-05-13-dashboard-bottom.png"
+  ],
+  "notes": [
+    "Module co 2 tab: Ke Hoach va Dashboard.",
+    "Ke Hoach la bang 12 thang theo nhom du bao dong thu, du bao dong chi va dong tien thuan du kien.",
+    "Dashboard so sanh Ke hoach voi Thuc te theo thang, ty trong thu/chi va ty le hoan thanh.",
+    "KPI dashboard nam 2026: du bao thu 24.2B, ke hoach chi 117.806B, dong tien thuan -93.606B."
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "surveyed_at": "2026-05-13",
+  "source_url": "https://hcw.com.vn/p/BF_gCvYT184XhkJ3JQnuNoo",
+  "module": "Cong No",
+  "screenshots": [
+    "debt-2026-05-13-bang.png",
+    "debt-2026-05-13-dashboard.png",
+    "debt-2026-05-13-lich-cong-no.png"
+  ],
+  "notes": [
+    "Module Cong No nam trong cung HCW sidebar voi Quan Tri Dong Tien.",
+    "Co 3 tab con: Bang, Dashboard, Lich Cong No.",
+    "Dashboard hien KPI dau ky, phat sinh, da thu/tra trong ky, cuoi ky va cong no rong.",
+    "Lich Cong No hien che do thang/tuan, filter tat ca/phai thu/phai tra va calendar theo thang."
+  ]
+}

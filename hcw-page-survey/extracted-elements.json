@@ -1,0 +1,44 @@
+{
+  "title": "HCW Việt Nam",
+  "url": "https://hcw.com.vn/p/BF_gCvYT184XhkJ3JQnuNoo",
+  "headings": [],
+  "buttons": [],
+  "links": [],
+  "images": [],
+  "videos": [
+    {
+      "index": 0,
+      "text": "",
+      "src": "https://script.google.com/macros/s/AKfycbz5btC6w0mTHV_MH5nRowHmoOlVAjQhakB8CTFOC9pPP7aQ42GiaTvht0wLFvhhni2r/exec",
+      "poster": null,
+      "title": "BF_gCvYT184XhkJ3JQnuNoo",
+      "class": null,
+      "allow": null
+    }
+  ],
+  "inputs": [],
+  "styles": [
+    {
+      "index": 0,
+      "text": "",
+      "href": "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css",
+      "rel": "stylesheet",
+      "as": null
+    },
+    {
+      "index": 1,
+      "text": "",
+      "href": "/assets/index-DoAU3Zrk.css",
+      "rel": "stylesheet",
+      "as": null
+    }
+  ],
+  "scripts": [
+    {
+      "index": 0,
+      "text": "",
+      "src": "/assets/index-DbXHIWVB.js",
+      "type": "module"
+    }
+  ]
+}

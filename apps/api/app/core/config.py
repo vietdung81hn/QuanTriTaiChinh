@@ -1,0 +1,48 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import AnyHttpUrl, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = Field(default="postgresql+psycopg://qtct_app:qtct@localhost:5432/qtct")
+    cors_origins: list[AnyHttpUrl] | list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    access_cookie_name: str = "qtct_access"
+    refresh_cookie_name: str = "qtct_refresh"
+    csrf_cookie_name: str = "qtct_csrf"
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    access_token_ttl_seconds: int = 30 * 60
+    refresh_token_ttl_seconds: int = 30 * 24 * 60 * 60
+
+    redis_url: str | None = None
+
+    secret_provider_mode: Literal["local-aes-gcm", "external"] = "local-aes-gcm"
+    aes_encryption_key: str = ""
+
+    email_delivery_mode: Literal["console", "smtp"] = "console"
+    email_smtp_host: str = "localhost"
+    email_smtp_port: int = 1025
+    email_smtp_username: str = ""
+    email_smtp_password: str = ""
+    email_from: str = "no-reply@example.com"
+    otp_ttl_seconds: int = 5 * 60
+    otp_max_attempts: int = 3
+
+    rate_limit_auth_per_minute: int = 5
+    rate_limit_otp_per_minute: int = 5
+    rate_limit_refresh_per_minute: int = 10
+
+    # Dev only — set SKIP_MFA_FOR_DEV=true in .env to bypass OTP at login.
+    # Never set in production.
+    skip_mfa_for_dev: bool = False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+

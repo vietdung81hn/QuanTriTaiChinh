@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: qtct
+      POSTGRES_USER: qtct_admin
+      POSTGRES_PASSWORD: qtct_admin
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qtct_admin -d qtct"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - qtct_postgres:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - qtct_net
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - qtct_net
+
+  api:
+    build:
+      context: ../../apps/api
+    env_file:
+      - ../../apps/api/.env
+    environment:
+      - DATABASE_URL=postgresql+psycopg://qtct_app:qtct@postgres:5432/qtct
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    networks:
+      - qtct_net
+    # entrypoint.sh runs `alembic upgrade head` before uvicorn starts
+
+  web:
+    build:
+      context: ../../apps/web
+    environment:
+      - VITE_API_TARGET=http://api:8000
+      - CHOKIDAR_USEPOLLING=true
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../../apps/web:/app
+      - /app/node_modules
+    depends_on:
+      - api
+    networks:
+      - qtct_net
+
+networks:
+  qtct_net:
+    driver: bridge
+
+volumes:
+  qtct_postgres:

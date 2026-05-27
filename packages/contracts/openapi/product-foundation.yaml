@@ -1,0 +1,581 @@
+openapi: 3.1.0
+info:
+  title: QuanTriTaiChinh Product Foundation API
+  version: 0.1.0
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: API and database are reachable
+  /auth/login:
+    post:
+      summary: Start login
+      responses:
+        "200":
+          description: Login accepted or MFA required
+  /auth/mfa/verify:
+    post:
+      summary: Verify Email OTP
+      responses:
+        "200":
+          description: Session cookies issued
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token
+      responses:
+        "200":
+          description: New cookies issued
+  /auth/logout:
+    post:
+      summary: Revoke current session
+      responses:
+        "204":
+          description: Logged out
+  /auth/me:
+    get:
+      summary: Current user
+      responses:
+        "200":
+          description: Current user context
+  /tenants:
+    get:
+      summary: List tenants for internal admins
+      responses:
+        "200":
+          description: Tenant list
+    post:
+      summary: Create tenant
+      responses:
+        "201":
+          description: Tenant created
+  /tenants/context:
+    post:
+      summary: Select explicit tenant context for internal admin workflows
+      responses:
+        "200":
+          description: Tenant context selected
+  /users:
+    get:
+      summary: List tenant users
+      responses:
+        "200":
+          description: Tenant user list
+    post:
+      summary: Create tenant user
+      responses:
+        "201":
+          description: Tenant user created
+  /datasources:
+    get:
+      summary: List tenant datasource metadata
+      responses:
+        "200":
+          description: Datasource list with secrets redacted
+    post:
+      summary: Create datasource metadata
+      responses:
+        "201":
+          description: Datasource created
+  /datasources/{datasource_id}/test:
+    post:
+      summary: Test datasource connection
+      responses:
+        "200":
+          description: Connection test result
+  /reports:
+    get:
+      summary: List authorized reports
+      responses:
+        "200":
+          description: Authorized report list
+  /reports/{report_id}:
+    get:
+      summary: Get authorized report definition
+      responses:
+        "200":
+          description: Report definition
+
+  # ── Marketing Analytics ────────────────────────────────────────────────────
+
+  /marketing/apps:
+    get:
+      summary: List app portfolio
+      tags: [marketing]
+      parameters:
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+          description: Required for internal admin cross-tenant access
+      responses:
+        "200":
+          description: List of apps in portfolio
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AppPortfolioOut" }
+        "403": { description: Forbidden }
+    post:
+      summary: Add app to portfolio
+      tags: [marketing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppPortfolioCreate" }
+      responses:
+        "201":
+          description: App created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppPortfolioOut" }
+        "409": { description: App code already exists for this tenant }
+
+  /marketing/apps/{app_id}:
+    put:
+      summary: Update app in portfolio
+      tags: [marketing]
+      parameters:
+        - name: app_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppPortfolioUpdate" }
+      responses:
+        "200":
+          description: App updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppPortfolioOut" }
+        "404": { description: App not found }
+
+  /marketing/performance:
+    get:
+      summary: Monthly performance for all apps in a given month
+      tags: [marketing]
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: month
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Performance records with computed kpi_pct, romi, kpi_status
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PerformanceOut" }
+
+  /marketing/performance/bulk:
+    post:
+      summary: Bulk upsert monthly performance records (CSRF required)
+      tags: [marketing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/PerformanceUpsert" }
+      responses:
+        "204": { description: Records upserted }
+
+  /marketing/performance/{app_id}:
+    get:
+      summary: Full performance history for one app
+      tags: [marketing]
+      parameters:
+        - name: app_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: All monthly records for the app ordered by year/month
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PerformanceOut" }
+        "404": { description: App not found }
+
+  /marketing/campaigns:
+    get:
+      summary: List campaigns
+      tags: [marketing]
+      parameters:
+        - name: app_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [planned, active, paused, completed, cancelled] }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Campaign list with computed budget_utilization_pct and romi
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CampaignOut" }
+    post:
+      summary: Create campaign (CSRF required)
+      tags: [marketing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignCreate" }
+      responses:
+        "201":
+          description: Campaign created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignOut" }
+
+  /marketing/campaigns/{campaign_id}:
+    put:
+      summary: Update campaign (CSRF required). Status change fires audit event.
+      tags: [marketing]
+      parameters:
+        - name: campaign_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CampaignUpdate" }
+      responses:
+        "200":
+          description: Campaign updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignOut" }
+        "404": { description: Campaign not found }
+
+  /marketing/analytics/portfolio:
+    get:
+      summary: Portfolio-level KPI aggregation for a given month
+      tags: [marketing]
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: month
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: |
+            Portfolio overview including KPI cards, BCG data, top apps,
+            and revenue mix for the trailing 12 months.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortfolioOverviewOut" }
+
+  /marketing/analytics/app/{app_id}:
+    get:
+      summary: Per-app plan vs actual analytics for a given year
+      tags: [marketing]
+      parameters:
+        - name: app_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 12 monthly records plus 3-month revenue/spend/romi trend deltas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppAnalyticsOut" }
+        "404": { description: App not found }
+
+  /marketing/forecast/{app_id}:
+    get:
+      summary: ETS revenue forecast for one app across all 4 scenarios
+      tags: [marketing]
+      parameters:
+        - name: app_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: periods
+          in: query
+          schema: { type: integer, default: 7, minimum: 1, maximum: 24 }
+        - name: scenario
+          in: query
+          schema: { type: string, default: base, enum: [base, safe, light_growth, aggressive] }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: History series + forecast points for all scenarios with 80% CI
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppForecastResponse" }
+        "404": { description: App or performance data not found }
+        "422": { description: Insufficient data (fewer than 12 months) }
+
+  /marketing/forecast/portfolio/summary:
+    get:
+      summary: Aggregated portfolio-level forecast across all apps with enough history
+      tags: [marketing]
+      parameters:
+        - name: periods
+          in: query
+          schema: { type: integer, default: 7, minimum: 1, maximum: 24 }
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Summed forecast per (year, month) for all 4 scenarios
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  periods: { type: integer }
+                  scenarios:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { $ref: "#/components/schemas/ForecastPoint" }
+
+components:
+  schemas:
+    AppPortfolioCreate:
+      type: object
+      required: [code, name, category]
+      properties:
+        code:      { type: string, maxLength: 20 }
+        name:      { type: string }
+        category:  { type: string, enum: [iap_pure, hybrid, old, new, discontinued] }
+        monetization_model: { type: string, enum: [iap, ads, hybrid], default: iap }
+        status:    { type: string, default: active }
+        launch_date: { type: string, format: date, nullable: true }
+        notes:     { type: string, nullable: true }
+
+    AppPortfolioUpdate:
+      type: object
+      properties:
+        name:      { type: string }
+        category:  { type: string, enum: [iap_pure, hybrid, old, new, discontinued] }
+        monetization_model: { type: string, enum: [iap, ads, hybrid] }
+        status:    { type: string }
+        launch_date: { type: string, format: date, nullable: true }
+        notes:     { type: string, nullable: true }
+
+    AppPortfolioOut:
+      type: object
+      properties:
+        id:         { type: string, format: uuid }
+        tenant_id:  { type: string, format: uuid }
+        code:       { type: string }
+        name:       { type: string }
+        category:   { type: string }
+        monetization_model: { type: string }
+        status:     { type: string }
+        launch_date: { type: string, format: date, nullable: true }
+        notes:      { type: string, nullable: true }
+
+    PerformanceUpsert:
+      type: object
+      required: [app_id, year, month]
+      properties:
+        app_id:       { type: string, format: uuid }
+        year:         { type: integer }
+        month:        { type: integer, minimum: 1, maximum: 12 }
+        revenue_actual: { type: string, format: decimal, default: "0" }
+        revenue_plan:   { type: string, format: decimal, default: "0" }
+        spend_actual:   { type: string, format: decimal, default: "0" }
+        spend_plan:     { type: string, format: decimal, default: "0" }
+        kpi_target_days: { type: integer, nullable: true }
+        kpi_actual_days: { type: integer, nullable: true }
+        notes:          { type: string, nullable: true }
+
+    PerformanceOut:
+      type: object
+      properties:
+        id:          { type: string, format: uuid }
+        app_id:      { type: string, format: uuid }
+        year:        { type: integer }
+        month:       { type: integer }
+        revenue_actual: { type: string }
+        revenue_plan:   { type: string }
+        spend_actual:   { type: string }
+        spend_plan:     { type: string }
+        kpi_pct:     { type: string, nullable: true, description: "revenue_actual / revenue_plan × 100" }
+        romi:        { type: string, nullable: true, description: "revenue_actual / spend_actual" }
+        kpi_status:  { type: string, nullable: true, enum: [exceeded, on_track, warning, behind] }
+
+    CampaignCreate:
+      type: object
+      required: [app_id, name, start_date]
+      properties:
+        app_id:         { type: string, format: uuid }
+        name:           { type: string }
+        start_date:     { type: string, format: date }
+        end_date:       { type: string, format: date, nullable: true }
+        budget_plan:    { type: string, format: decimal, default: "0" }
+        spend_actual:   { type: string, format: decimal, default: "0" }
+        revenue_target: { type: string, format: decimal, default: "0" }
+        objective:      { type: string, nullable: true }
+        status:         { type: string, enum: [planned, active, paused, completed, cancelled], default: planned }
+        notes:          { type: string, nullable: true }
+
+    CampaignUpdate:
+      type: object
+      properties:
+        name:           { type: string }
+        end_date:       { type: string, format: date, nullable: true }
+        budget_plan:    { type: string, format: decimal }
+        spend_actual:   { type: string, format: decimal }
+        revenue_target: { type: string, format: decimal }
+        objective:      { type: string, nullable: true }
+        status:         { type: string, enum: [planned, active, paused, completed, cancelled] }
+        notes:          { type: string, nullable: true }
+
+    CampaignOut:
+      type: object
+      properties:
+        id:             { type: string, format: uuid }
+        tenant_id:      { type: string, format: uuid }
+        app_id:         { type: string, format: uuid }
+        app_code:       { type: string, nullable: true }
+        name:           { type: string }
+        start_date:     { type: string, format: date }
+        end_date:       { type: string, format: date, nullable: true }
+        budget_plan:    { type: string }
+        spend_actual:   { type: string }
+        revenue_target: { type: string }
+        objective:      { type: string, nullable: true }
+        status:         { type: string }
+        notes:          { type: string, nullable: true }
+        budget_utilization_pct: { type: string, nullable: true }
+        romi:           { type: string, nullable: true }
+
+    BcgPoint:
+      type: object
+      properties:
+        app_id:           { type: string, format: uuid }
+        code:             { type: string }
+        name:             { type: string }
+        revenue_share_pct: { type: string }
+        yoy_growth_pct:   { type: string, nullable: true }
+        revenue_abs:      { type: string }
+        bcg_class:        { type: string, enum: [star, cash_cow, question_mark, dog] }
+
+    PortfolioOverviewOut:
+      type: object
+      properties:
+        year:                 { type: integer }
+        month:                { type: integer }
+        total_revenue_actual: { type: string }
+        total_revenue_plan:   { type: string }
+        kpi_pct:              { type: string, nullable: true }
+        apps_on_track:        { type: integer }
+        apps_total:           { type: integer }
+        total_spend:          { type: string }
+        portfolio_romi:       { type: string, nullable: true }
+        mom_growth_pct:       { type: string, nullable: true }
+        top_apps:
+          type: array
+          items:
+            type: object
+            properties:
+              app_id:  { type: string, format: uuid }
+              code:    { type: string }
+              revenue: { type: string }
+        bcg_data:
+          type: array
+          items: { $ref: "#/components/schemas/BcgPoint" }
+        revenue_mix_monthly:
+          type: array
+          description: Monthly totals by category for the trailing 12 months
+          items:
+            type: object
+            properties:
+              year:     { type: integer }
+              month:    { type: integer }
+              iap_pure: { type: string }
+              hybrid:   { type: string }
+              old:      { type: string }
+              new:      { type: string }
+
+    AppAnalyticsOut:
+      type: object
+      properties:
+        app_id:           { type: string, format: uuid }
+        code:             { type: string }
+        name:             { type: string }
+        year:             { type: integer }
+        monthly:
+          type: array
+          items: { $ref: "#/components/schemas/PerformanceOut" }
+        trend_revenue_pct: { type: string, nullable: true, description: "last 3m avg vs prior 3m avg" }
+        trend_spend_pct:   { type: string, nullable: true }
+        trend_romi_pct:    { type: string, nullable: true }
+
+    ForecastPoint:
+      type: object
+      properties:
+        year:     { type: integer }
+        month:    { type: integer }
+        value:    { type: number }
+        lower_80: { type: number, nullable: true, description: "80% confidence interval lower bound" }
+        upper_80: { type: number, nullable: true, description: "80% confidence interval upper bound" }
+
+    AppForecastResponse:
+      type: object
+      properties:
+        app_id:   { type: string, format: uuid }
+        scenario: { type: string }
+        history:
+          type: array
+          items: { $ref: "#/components/schemas/ForecastPoint" }
+        forecast:
+          type: array
+          items: { $ref: "#/components/schemas/ForecastPoint" }
+        scenarios:
+          type: object
+          description: All 4 scenarios (base, safe, light_growth, aggressive)
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/ForecastPoint" }
+

@@ -1,0 +1,21 @@
+{
+  "key": "debt_report",
+  "name": "Báo Cáo Công Nợ",
+  "required_permission": "debt.view",
+  "supplemental_fields": [
+    {
+      "key": "collection_month",
+      "label": "Tháng thanh toán",
+      "scope": "row",
+      "affects_calculation": false,
+      "field_type": "month"
+    },
+    {
+      "key": "manual_paid",
+      "label": "Số tiền thanh toán",
+      "scope": "row",
+      "affects_calculation": false,
+      "field_type": "currency"
+    }
+  ]
+}

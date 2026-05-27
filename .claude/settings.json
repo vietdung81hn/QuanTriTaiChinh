@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -Command \"Get-ChildItem | Select-Object Name, Length\")",
+      "Bash(python -m ruff check app/cashflow/)",
+      "Bash(npm test)",
+      "Bash(npm run build)",
+      "PowerShell(docker-compose -f * ps *)"
+    ]
+  }
+}
