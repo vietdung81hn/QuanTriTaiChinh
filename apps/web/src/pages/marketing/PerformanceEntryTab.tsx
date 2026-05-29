@@ -12,8 +12,10 @@ import {
 import { useTenant } from "../../lib/TenantContext";
 import type {
   AppPortfolio,
+  BaselinePlanRow,
   InventoryCategory,
   InventoryItemOption,
+  MarketingScenario,
   PerformanceRecord,
   PerformanceUpsertPayload,
 } from "../../types/marketing";
@@ -23,9 +25,13 @@ import {
   fetchAccountingData,
   fetchAppPerformance,
   fetchApps,
+  fetchBaselinePlan,
   fetchInventoryCategories,
   fetchInventoryItems,
+  fetchScenarios,
 } from "./api";
+import { BaselineSelector } from "./components/BaselineSelector";
+import { BaselineSnapshotDialog } from "./components/BaselineSnapshotDialog";
 import { CheckpointEditor } from "./components/CheckpointEditor";
 import { KpiStatusBadge } from "./components/KpiStatusBadge";
 import { ApiError } from "../../lib/api";
@@ -49,6 +55,51 @@ function NumInput({ value, onChange, cls, placeholder, disabled }: {
       onFocus={(e) => { setFocused(true); e.target.select(); }}
       onBlur={() => setFocused(false)}
     />
+  );
+}
+
+/** Input số tiền + dòng nhỏ phía dưới hiển thị baseline + tô vàng nếu khác. */
+function PlanInputWithBaseline({
+  value, onChange, cls, disabled, baseline, onResetToBaseline,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  cls: string;
+  disabled?: boolean;
+  baseline: number | null;  // null = chưa chọn baseline → ẩn hint
+  onResetToBaseline?: () => void;
+}) {
+  const current = Number(value) || 0;
+  const hasBaseline = baseline !== null;
+  const changed = hasBaseline && Math.abs(current - (baseline ?? 0)) > 0.005;
+  const delta = hasBaseline && baseline !== 0 ? ((current - (baseline ?? 0)) / (baseline ?? 1)) * 100 : null;
+
+  const wrapperCls = changed
+    ? "bg-amber-50 ring-1 ring-amber-300 rounded"
+    : "";
+
+  return (
+    <div className={`px-0.5 py-0.5 ${wrapperCls}`}>
+      <NumInput value={value} onChange={onChange} cls={cls} disabled={disabled} />
+      {hasBaseline && (
+        <div
+          onClick={changed && onResetToBaseline ? onResetToBaseline : undefined}
+          title={changed ? "Click để khôi phục giá trị baseline" : "Baseline (chưa đổi)"}
+          className={`text-[9px] leading-tight mt-0.5 px-1 truncate ${
+            changed
+              ? "text-amber-700 font-semibold cursor-pointer hover:underline"
+              : "text-slate-400"
+          }`}
+        >
+          BL: {fmtMoney(baseline ?? 0)}
+          {changed && delta !== null && (
+            <span className={`ml-1 ${delta > 0 ? "text-emerald-700" : "text-red-700"}`}>
+              {delta > 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(1)}%
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -202,6 +253,13 @@ export function PerformanceEntryTab({ onDataSaved, currency }: { onDataSaved?: (
   const [selectedInventoryCode, setSelectedInventoryCode] = useState<string>("");
   const [isDirty, setIsDirty] = useState(false);
 
+  // Baseline (so sánh trước/sau)
+  const [baselineId, setBaselineId] = useState<string>("");
+  const [baselineMap, setBaselineMap] = useState<Map<string, BaselinePlanRow>>(new Map());
+  const [existingBaselineForYear, setExistingBaselineForYear] = useState<MarketingScenario | null>(null);
+  const [showBaselineDialog, setShowBaselineDialog] = useState(false);
+  const [baselineRefreshKey, setBaselineRefreshKey] = useState(0);
+
   const reqIdRef = useRef(0);
   const isMutating = saving || loading || fetchingAccounting;
 
@@ -273,6 +331,34 @@ export function PerformanceEntryTab({ onDataSaved, currency }: { onDataSaved?: (
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
+
+  // Khi đổi năm hoặc refresh: kiểm tra baseline đã có cho năm này chưa.
+  useEffect(() => {
+    fetchScenarios(tenantId, { is_baseline: true, year })
+      .then((list) => setExistingBaselineForYear(list[0] ?? null))
+      .catch(() => setExistingBaselineForYear(null));
+  }, [tenantId, year, baselineRefreshKey]);
+
+  // Khi chọn baseline → fetch plan rows và đưa vào Map theo "appId-month".
+  useEffect(() => {
+    if (!baselineId) {
+      setBaselineMap(new Map());
+      return;
+    }
+    fetchBaselinePlan(baselineId, { year }, tenantId)
+      .then((out) => {
+        const m = new Map<string, BaselinePlanRow>();
+        for (const r of out.rows) {
+          m.set(`${r.app_id}-${r.month}`, r);
+        }
+        setBaselineMap(m);
+      })
+      .catch(() => setBaselineMap(new Map()));
+  }, [baselineId, year, tenantId]);
+
+  function getBaseline(appId: string, month: number): BaselinePlanRow | null {
+    return baselineMap.get(`${appId}-${month}`) ?? null;
+  }
 
   // Categories
   useEffect(() => {
@@ -578,6 +664,16 @@ export function PerformanceEntryTab({ onDataSaved, currency }: { onDataSaved?: (
               Có thay đổi chưa lưu
             </span>
           )}
+          <div className="ml-auto">
+            <BaselineSelector
+              year={year}
+              tenantId={tenantId}
+              value={baselineId}
+              onChange={(id) => setBaselineId(id)}
+              refreshKey={baselineRefreshKey}
+              onOpenSnapshot={() => setShowBaselineDialog(true)}
+            />
+          </div>
         </div>
 
         {categoryError && (
@@ -767,14 +863,44 @@ export function PerformanceEntryTab({ onDataSaved, currency }: { onDataSaved?: (
                         className="border-b border-slate-100 hover:bg-slate-50/80 transition"
                       >
                         <td className="px-3 py-1 pl-10 text-slate-500 bg-white font-medium">Tháng {r.month}</td>
-                        <td className="px-2 py-1 bg-white">
-                          <NumInput value={getMoney(r, "revenue_plan", currency)} onChange={(v) => updateMoney(app.id, r.month, "revenue_plan", v)} cls={inputCls} disabled={isMutating} />
+                        <td className="px-2 py-1 bg-white align-top">
+                          {(() => {
+                            const bl = getBaseline(app.id, r.month);
+                            const baselineVal = baselineId && currency === "vnd" && bl ? Number(bl.revenue_plan) : null;
+                            return (
+                              <PlanInputWithBaseline
+                                value={getMoney(r, "revenue_plan", currency)}
+                                onChange={(v) => updateMoney(app.id, r.month, "revenue_plan", v)}
+                                cls={inputCls}
+                                disabled={isMutating}
+                                baseline={baselineVal}
+                                onResetToBaseline={baselineVal !== null
+                                  ? () => updateMoney(app.id, r.month, "revenue_plan", String(baselineVal))
+                                  : undefined}
+                              />
+                            );
+                          })()}
                         </td>
                         <td className="px-2 py-1 bg-white">
                           <NumInput value={getMoney(r, "revenue_actual", currency)} onChange={(v) => updateMoney(app.id, r.month, "revenue_actual", v)} cls={inputCls} disabled={isMutating} />
                         </td>
-                        <td className="px-2 py-1 bg-white">
-                          <NumInput value={getMoney(r, "spend_plan", currency)} onChange={(v) => updateMoney(app.id, r.month, "spend_plan", v)} cls={inputCls} disabled={isMutating} />
+                        <td className="px-2 py-1 bg-white align-top">
+                          {(() => {
+                            const bl = getBaseline(app.id, r.month);
+                            const baselineVal = baselineId && currency === "vnd" && bl ? Number(bl.spend_plan) : null;
+                            return (
+                              <PlanInputWithBaseline
+                                value={getMoney(r, "spend_plan", currency)}
+                                onChange={(v) => updateMoney(app.id, r.month, "spend_plan", v)}
+                                cls={inputCls}
+                                disabled={isMutating}
+                                baseline={baselineVal}
+                                onResetToBaseline={baselineVal !== null
+                                  ? () => updateMoney(app.id, r.month, "spend_plan", String(baselineVal))
+                                  : undefined}
+                              />
+                            );
+                          })()}
                         </td>
                         <td className="px-2 py-1 bg-white">
                           <NumInput value={getMoney(r, "spend_actual", currency)} onChange={(v) => updateMoney(app.id, r.month, "spend_actual", v)} cls={inputCls} disabled={isMutating} />
@@ -927,6 +1053,21 @@ export function PerformanceEntryTab({ onDataSaved, currency }: { onDataSaved?: (
           {saving ? "Đang lưu..." : "Lưu tất cả"}
         </button>
       </div>
+
+      {showBaselineDialog && (
+        <BaselineSnapshotDialog
+          year={year}
+          existingBaseline={existingBaselineForYear}
+          tenantId={tenantId}
+          onClose={() => setShowBaselineDialog(false)}
+          onSaved={(sc) => {
+            setShowBaselineDialog(false);
+            setBaselineRefreshKey((k) => k + 1);
+            setBaselineId(sc.id);
+            setExistingBaselineForYear(sc);
+          }}
+        />
+      )}
     </div>
   );
 }

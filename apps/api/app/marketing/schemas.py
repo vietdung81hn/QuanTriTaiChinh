@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
@@ -249,8 +249,48 @@ class ScenarioOut(BaseModel):
     period_start: date
     period_end: date
     is_active: bool
+    is_baseline: bool = False
+    baseline_for_year: Optional[int] = None
+    baseline_locked_at: Optional[datetime] = None
+    baseline_locked_by_user_id: Optional[UUID] = None
 
     model_config = {"from_attributes": True}
+
+
+class BaselineCreate(BaseModel):
+    """Snapshot toàn bộ revenue_plan/spend_plan của (tenant, year) vào 1 scenario mới."""
+    year: int
+    name: str
+
+    @field_validator("year")
+    @classmethod
+    def _vy(cls, v: int) -> int:
+        if v < 2000 or v > 2100:
+            raise ValueError("year must be within 2000..2100")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def _vn(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be empty")
+        return v
+
+
+class BaselinePlanRow(BaseModel):
+    """1 dòng giá trị baseline cho 1 (app, month) — dùng cho diff trong các tab phân tích."""
+    app_id: UUID
+    year: int
+    month: int
+    revenue_plan: Decimal
+    spend_plan: Decimal
+
+
+class BaselinePlanOut(BaseModel):
+    """Response cho GET baseline/plan-rows — dùng bởi PerformanceEntryTab để diff."""
+    scenario: ScenarioOut
+    rows: list[BaselinePlanRow]
 
 
 class ScenarioLineUpsert(BaseModel):

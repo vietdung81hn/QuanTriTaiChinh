@@ -3,6 +3,7 @@ import type {
   AppAnalytics,
   AppForecastResponse,
   AppPortfolio,
+  BaselinePlanOut,
   Campaign,
   ImportPreviewOut,
   InventoryCategory,
@@ -26,7 +27,7 @@ function tid(tenantId?: string): string {
   return tenantId ? `?tenant_id=${tenantId}` : "";
 }
 
-function qs(params: Record<string, string | number | undefined>): string {
+function qs(params: Record<string, string | number | boolean | undefined>): string {
   const parts = Object.entries(params)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
@@ -109,9 +110,51 @@ export function deleteCheckpoint(checkpointId: string, tenantId?: string): Promi
 
 // ── Scenarios (named plan versions) ─────────────────────────────────────────
 
-export function fetchScenarios(tenantId?: string): Promise<MarketingScenario[]> {
-  return apiFetch(`/marketing/scenarios${tid(tenantId)}`);
+export function fetchScenarios(
+  tenantId?: string,
+  filters?: { is_baseline?: boolean; year?: number },
+): Promise<MarketingScenario[]> {
+  return apiFetch(`/marketing/scenarios${qs({
+    is_baseline: filters?.is_baseline,
+    year: filters?.year,
+    tenant_id: tenantId,
+  })}`);
 }
+
+// ── Baselines (snapshot of plan at a point in time) ─────────────────────────
+
+export function createBaseline(
+  body: { year: number; name: string },
+  tenantId?: string,
+): Promise<MarketingScenario> {
+  return apiFetch(`/marketing/scenarios/baseline${tid(tenantId)}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function clearBaselineFlag(
+  scenarioId: string,
+  tenantId?: string,
+): Promise<MarketingScenario> {
+  return apiFetch(`/marketing/scenarios/${scenarioId}/baseline-flag${tid(tenantId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function fetchBaselinePlan(
+  baselineScenarioId: string,
+  filters?: { app_id?: string; year?: number },
+  tenantId?: string,
+): Promise<BaselinePlanOut> {
+  return apiFetch(`/marketing/performance/baseline${qs({
+    baseline_scenario_id: baselineScenarioId,
+    app_id: filters?.app_id,
+    year: filters?.year,
+    tenant_id: tenantId,
+  })}`);
+}
+
 
 export function createScenario(
   body: { name: string; type: ScenarioType; period_start: string; period_end: string },
@@ -219,9 +262,36 @@ export function fetchInventoryItems(categoryId: string, tenantId?: string): Prom
   return apiFetch(`/marketing/inventory-items${qs({ category_id: categoryId, tenant_id: tenantId })}`);
 }
 
+export function createApp(
+  body: {
+    code: string;
+    name: string;
+    category: "iap_pure" | "hybrid" | "old" | "new" | "discontinued";
+    monetization_model?: "iap" | "ads" | "hybrid";
+    status?: string;
+    launch_date?: string | null;
+    notes?: string | null;
+    inventory_item_code?: string | null;
+  },
+  tenantId?: string,
+): Promise<AppPortfolio> {
+  return apiFetch(`/marketing/apps${tid(tenantId)}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export function updateApp(
   appId: string,
-  body: { inventory_item_code?: string | null },
+  body: Partial<{
+    name: string;
+    category: "iap_pure" | "hybrid" | "old" | "new" | "discontinued";
+    monetization_model: "iap" | "ads" | "hybrid";
+    status: string;
+    launch_date: string | null;
+    notes: string | null;
+    inventory_item_code: string | null;
+  }>,
   tenantId?: string,
 ): Promise<AppPortfolio> {
   return apiFetch(`/marketing/apps/${appId}${tid(tenantId)}`, {

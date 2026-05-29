@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import select, func, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
 from app.marketing.models import (
     AppKpiCheckpoint,
     AppMonthlyPerformance,
@@ -568,6 +571,10 @@ def _scenario_to_dict(s: MarketingScenario) -> dict:
         "period_start": s.period_start,
         "period_end": s.period_end,
         "is_active": s.is_active,
+        "is_baseline": s.is_baseline,
+        "baseline_for_year": s.baseline_for_year,
+        "baseline_locked_at": s.baseline_locked_at,
+        "baseline_locked_by_user_id": str(s.baseline_locked_by_user_id) if s.baseline_locked_by_user_id else None,
     }
 
 
@@ -584,12 +591,23 @@ def _line_to_dict(line: ScenarioLine) -> dict:
     }
 
 
-def list_scenarios(db: Session, tenant_id: UUID) -> list[dict]:
-    rows = db.scalars(
+def list_scenarios(
+    db: Session,
+    tenant_id: UUID,
+    *,
+    is_baseline: bool | None = None,
+    year: int | None = None,
+) -> list[dict]:
+    stmt = (
         select(MarketingScenario)
         .where(MarketingScenario.tenant_id == str(tenant_id))
-        .order_by(MarketingScenario.is_active.desc(), MarketingScenario.created_at.desc())
-    ).all()
+    )
+    if is_baseline is not None:
+        stmt = stmt.where(MarketingScenario.is_baseline == is_baseline)
+    if year is not None:
+        stmt = stmt.where(MarketingScenario.baseline_for_year == year)
+    stmt = stmt.order_by(MarketingScenario.is_active.desc(), MarketingScenario.created_at.desc())
+    rows = db.scalars(stmt).all()
     return [_scenario_to_dict(s) for s in rows]
 
 
@@ -895,3 +913,131 @@ def _last_12_months(year: int, month: int) -> list[tuple[int, int]]:
             m = 12
             y -= 1
     return list(reversed(result))
+
+
+# ── Baseline (ảnh chụp kế hoạch tại 1 thời điểm) ──────────────────────────────
+
+def snapshot_baseline_from_plan(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    year: int,
+    name: str,
+    actor_user_id: UUID,
+) -> MarketingScenario:
+    """Tạo 1 MarketingScenario mới với is_baseline=true, copy toàn bộ revenue_plan/spend_plan
+    của (tenant, year) từ app_monthly_performance vào scenario_lines.
+
+    Trùng (tenant_id, baseline_for_year) khi đã có baseline cho năm này → AppError.
+    Caller phải bỏ flag baseline cũ trước (DELETE /scenarios/{id}/baseline-flag).
+    """
+    sc = MarketingScenario(
+        tenant_id=str(tenant_id),
+        name=name,
+        type="custom",
+        version=1,
+        period_start=date(year, 1, 1),
+        period_end=date(year, 12, 31),
+        is_active=False,
+        is_baseline=True,
+        baseline_for_year=year,
+        baseline_locked_at=datetime.now(timezone.utc),
+        baseline_locked_by_user_id=str(actor_user_id),
+    )
+    db.add(sc)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        # Phân biệt unique constraint vi phạm: uq_marketing_scenarios_baseline_per_year
+        # vs uq_marketing_scenarios_tenant_name. Cả 2 đều rơi vào IntegrityError.
+        msg = str(exc.orig).lower() if exc.orig else str(exc).lower()
+        if "baseline_per_year" in msg:
+            raise AppError(
+                f"Baseline cho năm {year} đã tồn tại. Hãy bỏ flag baseline cũ trước.",
+                status_code=409, code="baseline_conflict",
+            ) from None
+        if "tenant_name" in msg:
+            raise AppError(
+                "Tên baseline trùng với 1 scenario đã có. Đổi tên khác.",
+                status_code=409, code="name_conflict",
+            ) from None
+        raise
+
+    # Đọc tất cả (app, year, month) trong year và copy plan vào scenario_lines.
+    perf_rows = db.scalars(
+        select(AppMonthlyPerformance)
+        .join(AppPortfolio, AppPortfolio.id == AppMonthlyPerformance.app_id)
+        .where(
+            AppPortfolio.tenant_id == str(tenant_id),
+            AppMonthlyPerformance.year == year,
+        )
+    ).all()
+    for r in perf_rows:
+        db.add(ScenarioLine(
+            scenario_id=str(sc.id),
+            app_id=str(r.app_id),
+            year=r.year,
+            month=r.month,
+            revenue_projected=r.revenue_plan,
+            spend_projected=r.spend_plan,
+            growth_factor=Decimal("1.0000"),
+        ))
+    db.flush()
+    return sc
+
+
+def clear_baseline_flag(
+    db: Session, *, scenario_id: UUID, tenant_id: UUID
+) -> MarketingScenario | None:
+    """Bỏ flag is_baseline (giữ scenario + lines, nhưng không còn là baseline)."""
+    sc = get_scenario(db, scenario_id, tenant_id)
+    if not sc:
+        return None
+    sc.is_baseline = False
+    sc.baseline_for_year = None
+    sc.baseline_locked_at = None
+    sc.baseline_locked_by_user_id = None
+    db.flush()
+    return sc
+
+
+def get_baseline_plan_rows(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    scenario_id: UUID,
+    app_id: UUID | None = None,
+    year: int | None = None,
+) -> list[dict]:
+    """Trả về các dòng revenue_plan/spend_plan từ scenario_lines của baseline.
+    Dùng bởi PerformanceEntryTab để hiển thị giá trị baseline diff với plan hiện tại.
+
+    Nếu scenario_id không thuộc tenant → trả [] (RLS-friendly, no leak).
+    """
+    sc = get_scenario(db, scenario_id, tenant_id)
+    if not sc or not sc.is_baseline:
+        return []
+    stmt = (
+        select(ScenarioLine, AppPortfolio)
+        .join(AppPortfolio, AppPortfolio.id == ScenarioLine.app_id)
+        .where(
+            ScenarioLine.scenario_id == str(scenario_id),
+            AppPortfolio.tenant_id == str(tenant_id),
+        )
+    )
+    if app_id is not None:
+        stmt = stmt.where(ScenarioLine.app_id == str(app_id))
+    if year is not None:
+        stmt = stmt.where(ScenarioLine.year == year)
+    rows = db.execute(stmt).all()
+    return [
+        {
+            "app_id": str(line.app_id),
+            "year": line.year,
+            "month": line.month,
+            "revenue_plan": line.revenue_projected,
+            "spend_plan": line.spend_projected,
+        }
+        for line, _app in rows
+    ]

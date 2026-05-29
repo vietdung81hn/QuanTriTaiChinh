@@ -118,6 +118,23 @@ export interface MarketingScenario {
   period_start: string;
   period_end: string;
   is_active: boolean;
+  is_baseline: boolean;
+  baseline_for_year: number | null;
+  baseline_locked_at: string | null;
+  baseline_locked_by_user_id: string | null;
+}
+
+export interface BaselinePlanRow {
+  app_id: string;
+  year: number;
+  month: number;
+  revenue_plan: string;
+  spend_plan: string;
+}
+
+export interface BaselinePlanOut {
+  scenario: MarketingScenario;
+  rows: BaselinePlanRow[];
 }
 
 export interface ScenarioLine {

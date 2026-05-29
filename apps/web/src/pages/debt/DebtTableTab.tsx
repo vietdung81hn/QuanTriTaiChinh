@@ -13,7 +13,7 @@ type Props = {
 
 const COL_HEADERS = [
   "Ngày tạo", "Người tạo", "Loại", "Trạng thái",
-  "Hợp đồng", "Hóa đơn", "Khách hàng / NCC",
+  "Hợp đồng", "Số CT", "Khách hàng / NCC",
   "Giá trị", "Sau ĐC", "Đã thanh toán", "Còn lại",
   "Hạn thanh toán",
   "Mô tả", "Ghi chú",
@@ -122,7 +122,7 @@ export function DebtTableTab({ filter, onFilterChange, tenantId }: Props) {
                     <td><DebtTypeBadge value={item.debt_type} /></td>
                     <td><StatusBadge value={item.status} /></td>
                     <td>{item.contract_code ?? "—"}</td>
-                    <td>{item.inv_no ?? "—"}</td>
+                    <td>{item.ref_no ?? "—"}</td>
                     <td>{item.account_object_name ?? "—"}</td>
                     <td className="amount-positive">{formatVND(item.amount)}</td>
                     <td>—</td>

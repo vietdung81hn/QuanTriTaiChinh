@@ -4,12 +4,13 @@ import csv as csvlib
 import io
 import logging
 from contextlib import contextmanager
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Generator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from sqlalchemy import and_, delete, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.audit import hooks as audit
@@ -26,11 +27,15 @@ from app.marketing.models import (
     AppPortfolio,
     MarketingCampaign,
     MarketingScenario,
+    ScenarioLine,
 )
 from app.marketing.schemas import (
     AppPortfolioCreate,
     AppPortfolioOut,
     AppPortfolioUpdate,
+    BaselineCreate,
+    BaselinePlanOut,
+    BaselinePlanRow,
     CampaignCreate,
     CampaignOut,
     CampaignUpdate,
@@ -53,6 +58,7 @@ from app.marketing.schemas import (
 from app.marketing.service import (
     activate_scenario,
     bulk_upsert_scenario_lines,
+    clear_baseline_flag,
     clone_scenario,
     compare_scenarios,
     compute_perf_fields,
@@ -61,12 +67,14 @@ from app.marketing.service import (
     delete_checkpoint,
     delete_scenario,
     get_app_analytics,
+    get_baseline_plan_rows,
     get_portfolio_overview,
     get_portfolio_pnl_rollup,
     get_scenario,
     list_checkpoints,
     list_scenario_lines,
     list_scenarios,
+    snapshot_baseline_from_plan,
     update_scenario,
     upsert_checkpoint,
 )
@@ -630,12 +638,17 @@ def delete_app_checkpoint(
 
 @router.get("/scenarios", response_model=list[ScenarioOut])
 def list_app_scenarios(
+    is_baseline: bool | None = Query(None),
+    year: int | None = Query(None),
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
     tid: UUID = Depends(_get_tid),
 ) -> list[ScenarioOut]:
     _check(db, actor, _VIEW_PERM)
-    return [ScenarioOut.model_validate(s) for s in list_scenarios(db, tid)]
+    return [
+        ScenarioOut.model_validate(s)
+        for s in list_scenarios(db, tid, is_baseline=is_baseline, year=year)
+    ]
 
 
 @router.post("/scenarios", response_model=ScenarioOut, status_code=201)
@@ -828,6 +841,82 @@ def compare_app_scenarios(
     return ScenarioComparisonOut.model_validate(compare_scenarios(db, scenario_ids, tid))
 
 
+# ── Baselines ─────────────────────────────────────────────────────────────────
+
+@router.post("/scenarios/baseline", response_model=ScenarioOut, status_code=201)
+def create_baseline_scenario(
+    body: BaselineCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> ScenarioOut:
+    _check(db, actor, _EDIT_PERM)
+    sc = snapshot_baseline_from_plan(
+        db, tenant_id=tid, year=body.year, name=body.name, actor_user_id=actor.id
+    )
+    lines_count = db.scalar(
+        select(func.count()).select_from(ScenarioLine).where(ScenarioLine.scenario_id == str(sc.id))
+    ) or 0
+    audit.marketing_baseline_locked(
+        db,
+        tenant_id=tid,
+        actor_user_id=actor.id,
+        target_id=sc.id,
+        year=body.year,
+        name=body.name,
+        lines_count=int(lines_count),
+    )
+    out = ScenarioOut.model_validate(sc)
+    db.commit()
+    return out
+
+
+@router.delete("/scenarios/{scenario_id}/baseline-flag", response_model=ScenarioOut)
+def clear_baseline_scenario_flag(
+    scenario_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> ScenarioOut:
+    _check(db, actor, _EDIT_PERM)
+    sc = clear_baseline_flag(db, scenario_id=scenario_id, tenant_id=tid)
+    if not sc:
+        raise AppError("Scenario not found", status_code=404, code="not_found")
+    audit.marketing_baseline_unlocked(
+        db, tenant_id=tid, actor_user_id=actor.id, target_id=scenario_id
+    )
+    out = ScenarioOut.model_validate(sc)
+    db.commit()
+    return out
+
+
+@router.get("/performance/baseline", response_model=BaselinePlanOut)
+def get_performance_baseline(
+    baseline_scenario_id: UUID = Query(...),
+    app_id: UUID | None = Query(None),
+    year: int | None = Query(None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> BaselinePlanOut:
+    """Trả về danh sách baseline plan rows + metadata scenario, dùng để diff cụm tab phân tích."""
+    _check(db, actor, _VIEW_PERM)
+    sc = get_scenario(db, baseline_scenario_id, tid)
+    if not sc or not sc.is_baseline:
+        raise AppError("Baseline scenario not found", status_code=404, code="not_found")
+    rows = get_baseline_plan_rows(
+        db,
+        tenant_id=tid,
+        scenario_id=baseline_scenario_id,
+        app_id=app_id,
+        year=year,
+    )
+    return BaselinePlanOut(
+        scenario=ScenarioOut.model_validate(sc),
+        rows=[BaselinePlanRow.model_validate(r) for r in rows],
+    )
+
+
 # ── Campaigns ─────────────────────────────────────────────────────────────────
 
 @router.get("/campaigns", response_model=list[CampaignOut])
@@ -987,9 +1076,19 @@ def forecast_app(
     _check(db, actor, _VIEW_PERM)
     _app_or_404(db, app_id, tid)
 
+    today = date.today()
     rows = db.scalars(
         select(AppMonthlyPerformance)
-        .where(AppMonthlyPerformance.app_id == str(app_id))
+        .where(
+            AppMonthlyPerformance.app_id == str(app_id),
+            or_(
+                AppMonthlyPerformance.year < today.year,
+                and_(
+                    AppMonthlyPerformance.year == today.year,
+                    AppMonthlyPerformance.month <= today.month,
+                ),
+            ),
+        )
         .order_by(AppMonthlyPerformance.year, AppMonthlyPerformance.month)
     ).all()
 
@@ -1040,11 +1139,21 @@ def forecast_portfolio(
         s: {} for s in ("base", "safe", "light_growth", "aggressive")
     }
 
+    today = date.today()
     use_oc = currency == "oc"
     for app in apps:
         rows = db.scalars(
             select(AppMonthlyPerformance)
-            .where(AppMonthlyPerformance.app_id == str(app.id))
+            .where(
+                AppMonthlyPerformance.app_id == str(app.id),
+                or_(
+                    AppMonthlyPerformance.year < today.year,
+                    and_(
+                        AppMonthlyPerformance.year == today.year,
+                        AppMonthlyPerformance.month <= today.month,
+                    ),
+                ),
+            )
             .order_by(AppMonthlyPerformance.year, AppMonthlyPerformance.month)
         ).all()
         if len(rows) < 12:

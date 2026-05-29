@@ -5,9 +5,10 @@ import { DebtFilterBar } from "./DebtFilterBar";
 import { DebtTableTab } from "./DebtTableTab";
 import { DebtDashboardTab } from "./DebtDashboardTab";
 import { DebtScheduleTab } from "./DebtScheduleTab";
+import { DebtPlanTab } from "./DebtPlanTab";
 import type { DebtFilter } from "../../types/debt";
 
-type Tab = "bang" | "dashboard" | "lich";
+type Tab = "bang" | "dashboard" | "lich" | "ke-hoach";
 
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
@@ -25,6 +26,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "bang", label: "Bảng" },
   { key: "dashboard", label: "Dashboard" },
   { key: "lich", label: "Lịch Công Nợ" },
+  { key: "ke-hoach", label: "Kế hoạch" },
 ];
 
 export function DebtPage() {
@@ -33,7 +35,7 @@ export function DebtPage() {
   const [filter, setFilter] = useState<DebtFilter>(DEFAULT_FILTER);
 
   function handleFilterChange(updates: Partial<DebtFilter>) {
-    setFilter((prev) => ({ ...prev, ...updates, page: 1 }));
+    setFilter((prev) => ({ ...prev, page: 1, ...updates }));
   }
 
   return (
@@ -57,7 +59,9 @@ export function DebtPage() {
         </div>
       </div>
 
-      <DebtFilterBar filter={filter} onChange={handleFilterChange} />
+      {activeTab !== "ke-hoach" && (
+        <DebtFilterBar filter={filter} onChange={handleFilterChange} />
+      )}
 
       {activeTab === "bang" && (
         <DebtTableTab
@@ -87,6 +91,9 @@ export function DebtPage() {
           onMonthChange={(y, m) => handleFilterChange({ year: y, month: m })}
           onDebtTypeChange={(dt) => handleFilterChange({ debt_type: dt })}
         />
+      )}
+      {activeTab === "ke-hoach" && (
+        <DebtPlanTab tenantId={tenantId || undefined} />
       )}
     </div>
   );

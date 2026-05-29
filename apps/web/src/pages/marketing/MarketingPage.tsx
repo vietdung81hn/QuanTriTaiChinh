@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { FolderOpen, BarChart2, ListChecks, Layers, TrendingUp, ClipboardEdit } from "lucide-react";
+import { FolderOpen, BarChart2, ListChecks, Layers, TrendingUp, ClipboardEdit, Boxes } from "lucide-react";
+import { AppManagementTab } from "./AppManagementTab";
 import { AppPerformanceTab } from "./AppPerformanceTab";
 import { CampaignTab } from "./CampaignTab";
 import { ExcelImportTab } from "./ExcelImportTab";
@@ -9,7 +10,7 @@ import { PortfolioTab } from "./PortfolioTab";
 import { ScenarioTab } from "./ScenarioTab";
 import { CurrencyToggle, type CurrencyMode } from "./components/currency";
 
-type Tab = "portfolio" | "performance" | "campaigns" | "scenarios" | "forecast" | "entry";
+type Tab = "portfolio" | "performance" | "campaigns" | "scenarios" | "forecast" | "app-management" | "entry";
 type EntryView = "manual" | "import";
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
@@ -18,6 +19,7 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
   { key: "campaigns", label: "Đánh Giá Chiến Dịch", icon: <ListChecks size={14} /> },
   { key: "scenarios", label: "Kịch Bản", icon: <Layers size={14} /> },
   { key: "forecast", label: "Dự Báo", icon: <TrendingUp size={14} /> },
+  { key: "app-management", label: "Quản Lý App", icon: <Boxes size={14} /> },
   { key: "entry", label: "Nhập Liệu", icon: <ClipboardEdit size={14} /> },
 ];
 
@@ -80,6 +82,7 @@ export function MarketingPage() {
         {activeTab === "campaigns" && <CampaignTab currency={currency} />}
         {activeTab === "scenarios" && <ScenarioTab currency={currency} />}
         {activeTab === "forecast" && <ForecastTab currency={currency} />}
+        {activeTab === "app-management" && <AppManagementTab />}
         {activeTab === "entry" && (
           <div className="flex flex-col gap-5">
             {/* Sub-toggle */}

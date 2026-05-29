@@ -3,6 +3,10 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.debt.schemas import (
     DebtByCustomer,
@@ -14,6 +18,7 @@ from app.debt.schemas import (
     DebtScheduleKpi,
     DebtSummary,
 )
+from app.debt_plans.models import DebtPlan
 
 _RECV = "131%"
 _PAY = "331%"
@@ -148,7 +153,7 @@ def get_debt_items(
         "    CAST(AccountObjectID AS NVARCHAR(50))   AS account_object_id,\n"
         "    MIN(AccountObjectName)                  AS account_object_name,\n"
         "    MIN(ContractCode)                       AS contract_code,\n"
-        "    MIN(InvNo)                              AS inv_no,\n"
+        "    MIN(RefNo)                              AS ref_no,\n"
         "    MIN(Description)                        AS description,\n"
         "    NULL                                    AS note,\n"
         "    MIN(DueDate)                            AS due_date,\n"
@@ -186,7 +191,7 @@ def get_debt_items(
         like = f"%{filter.q}%"
         outer_conds.append(
             "(sub.account_object_name LIKE ? OR sub.contract_code LIKE ?"
-            " OR sub.inv_no LIKE ? OR sub.description LIKE ?)"
+            " OR sub.ref_no LIKE ? OR sub.description LIKE ?)"
         )
         outer_params.extend([like, like, like, like])
 
@@ -213,7 +218,7 @@ def get_debt_items(
     items: list[DebtItem] = []
     for row in rows:
         # col indices: 0=ref_date 1=created_by 2=account_number 3=account_object_id
-        #              4=account_object_name 5=contract_code 6=inv_no 7=description
+        #              4=account_object_name 5=contract_code 6=ref_no 7=description
         #              8=note 9=due_date 10=amount 11=paid_amount 12=remaining 13=ref_id_str
         remaining = _dec(row[12])
         due_date_raw = _to_date(row[9])
@@ -235,7 +240,7 @@ def get_debt_items(
                 debt_type=debt_type,
                 status=status,
                 contract_code=row[5],
-                inv_no=row[6],
+                ref_no=row[6],
                 account_object_name=row[4],
                 amount=_dec(row[10]),
                 paid_amount=_dec(row[11]),
@@ -463,76 +468,70 @@ def get_debt_by_supplier(
 
 
 # ---------------------------------------------------------------------------
-# T014 — Schedule KPI (Lịch Công Nợ top cards)
+# Schedule KPI (Lịch Công Nợ top cards) — đọc từ PostgreSQL `debt_plans`
 # ---------------------------------------------------------------------------
 
 def get_schedule_kpi(
-    conn: Any, year: int, month: int, debt_type: str
+    db: Session, tid: UUID, year: int, month: int, debt_type: str
 ) -> DebtScheduleKpi:
     month_start = date(year, month, 1)
-    if month == 12:
-        month_end = date(year + 1, 1, 1)
-    else:
-        month_end = date(year, month + 1, 1)
+    month_end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    today = date.today()
 
-    account_cond: str
-    if debt_type == "receivable":
-        account_cond = f"AccountNumber LIKE '{_RECV}'"
-    elif debt_type == "payable":
-        account_cond = f"AccountNumber LIKE '{_PAY}'"
-    else:
-        account_cond = f"(AccountNumber LIKE '{_RECV}' OR AccountNumber LIKE '{_PAY}')"
+    remaining_expr = DebtPlan.amount_vnd - DebtPlan.paid_amount
+    base = [
+        DebtPlan.tenant_id == tid,
+        DebtPlan.payment_status != "paid",
+        DebtPlan.due_date >= month_start,
+        DebtPlan.due_date < month_end,
+    ]
 
-    sql = (
-        "SELECT\n"
-        f"    ISNULL(SUM(CASE WHEN AccountNumber LIKE '{_RECV}'\n"
-        "                        AND CAST(sub.due_date AS DATE) >= ?\n"
-        "                        AND CAST(sub.due_date AS DATE) < ?\n"
-        "                        AND sub.remaining > 0\n"
-        "                    THEN sub.remaining ELSE 0 END), 0) AS expected_inflow,\n"
-        f"    ISNULL(SUM(CASE WHEN AccountNumber LIKE '{_PAY}'\n"
-        "                        AND CAST(sub.due_date AS DATE) >= ?\n"
-        "                        AND CAST(sub.due_date AS DATE) < ?\n"
-        "                        AND sub.remaining > 0\n"
-        "                    THEN sub.remaining ELSE 0 END), 0) AS expected_outflow,\n"
-        "    COUNT(CASE WHEN sub.remaining > 0\n"
-        "                   AND sub.due_date IS NOT NULL\n"
-        "                   AND CAST(sub.due_date AS DATE) < CAST(GETDATE() AS DATE)\n"
-        "               THEN 1 ELSE NULL END)                    AS overdue_count\n"
-        "FROM (\n"
-        "    SELECT\n"
-        "        AccountNumber,\n"
-        "        MIN(DueDate)                                AS due_date,\n"
-        "        SUM(DebitAmount) - SUM(CreditAmount)        AS remaining\n"
-        "    FROM AccountObjectLedger\n"
-        f"    WHERE {account_cond}\n"
-        "      AND DueDate IS NOT NULL\n"
-        "    GROUP BY RefID, AccountObjectID, AccountNumber\n"
-        "    HAVING SUM(DebitAmount) > 0\n"
-        ") sub"
+    expected_inflow = Decimal(0)
+    if debt_type in ("all", "receivable"):
+        expected_inflow = _dec(
+            db.scalar(
+                select(func.coalesce(func.sum(remaining_expr), 0)).where(
+                    *base, DebtPlan.plan_type == "receivable"
+                )
+            )
+        )
+
+    expected_outflow = Decimal(0)
+    if debt_type in ("all", "payable"):
+        expected_outflow = _dec(
+            db.scalar(
+                select(func.coalesce(func.sum(remaining_expr), 0)).where(
+                    *base, DebtPlan.plan_type == "payable"
+                )
+            )
+        )
+
+    overdue_filters: list[Any] = [
+        DebtPlan.tenant_id == tid,
+        DebtPlan.payment_status != "paid",
+        DebtPlan.due_date < today,
+    ]
+    if debt_type in ("receivable", "payable"):
+        overdue_filters.append(DebtPlan.plan_type == debt_type)
+    overdue_count = int(
+        db.scalar(select(func.count()).select_from(DebtPlan).where(*overdue_filters)) or 0
     )
-    params = [month_start, month_end, month_start, month_end]
 
-    cursor = conn.cursor()
-    cursor.execute(sql, params)
-    row = cursor.fetchone()
-
-    expected_inflow = _dec(row[0])
-    expected_outflow = _dec(row[1])
     return DebtScheduleKpi(
         expected_inflow=expected_inflow,
         expected_outflow=expected_outflow,
         net_expected=expected_inflow - expected_outflow,
-        overdue_count=int(row[2]) if row[2] is not None else 0,
+        overdue_count=overdue_count,
     )
 
 
 # ---------------------------------------------------------------------------
-# T016 — Schedule events (Lịch Công Nợ calendar cells)
+# Schedule events (Lịch Công Nợ calendar cells) — đọc từ PostgreSQL `debt_plans`
 # ---------------------------------------------------------------------------
 
 def get_schedule_events(
-    conn: Any,
+    db: Session,
+    tid: UUID,
     year: int,
     month: int,
     week_start: date | None,
@@ -545,49 +544,36 @@ def get_schedule_events(
         view_start = date(year, month, 1)
         view_end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
 
-    if debt_type == "receivable":
-        account_cond = f"AccountNumber LIKE '{_RECV}'"
-    elif debt_type == "payable":
-        account_cond = f"AccountNumber LIKE '{_PAY}'"
-    else:
-        account_cond = f"(AccountNumber LIKE '{_RECV}' OR AccountNumber LIKE '{_PAY}')"
+    filters: list[Any] = [
+        DebtPlan.tenant_id == tid,
+        DebtPlan.payment_status != "paid",
+        DebtPlan.due_date >= view_start,
+        DebtPlan.due_date < view_end,
+    ]
+    if debt_type in ("receivable", "payable"):
+        filters.append(DebtPlan.plan_type == debt_type)
 
-    sql = (
-        "SELECT\n"
-        "    CAST(MIN(DueDate) AS DATE)              AS due_date,\n"
-        "    MIN(AccountObjectName)                   AS account_object_name,\n"
-        "    SUM(DebitAmount) - SUM(CreditAmount)     AS remaining,\n"
-        "    AccountNumber,\n"
-        "    MIN(RefNo)                               AS ref_no\n"
-        "FROM AccountObjectLedger\n"
-        f"WHERE {account_cond}\n"
-        "  AND DueDate IS NOT NULL\n"
-        "  AND CAST(DueDate AS DATE) >= ?\n"
-        "  AND CAST(DueDate AS DATE) < ?\n"
-        "GROUP BY RefID, AccountObjectID, AccountNumber\n"
-        "HAVING SUM(DebitAmount) - SUM(CreditAmount) > 0\n"
-        "ORDER BY CAST(MIN(DueDate) AS DATE)"
-    )
-
-    cursor = conn.cursor()
-    cursor.execute(sql, [view_start, view_end])
+    plans = db.scalars(
+        select(DebtPlan)
+        .where(*filters)
+        .order_by(DebtPlan.due_date.asc(), DebtPlan.created_at.asc())
+    ).all()
 
     today = date.today()
     events: list[DebtScheduleEvent] = []
-    for row in cursor.fetchall():
-        # 0=due_date 1=account_object_name 2=remaining 3=account_number 4=ref_no
-        due = _to_date(row[0])
-        if due is None:
+    for p in plans:
+        remaining = _dec(p.amount_vnd) - _dec(p.paid_amount)
+        if remaining <= 0:
             continue
-        debt_type_val = "receivable" if str(row[3]).startswith("131") else "payable"
         events.append(
             DebtScheduleEvent(
-                due_date=due,
-                account_object_name=row[1],
-                amount=_dec(row[2]),
-                debt_type=debt_type_val,
-                ref_no=row[4],
-                is_overdue=due < today,
+                due_date=p.due_date,
+                account_object_name=p.account_object_name,
+                amount=remaining,
+                debt_type=p.plan_type,  # type: ignore[arg-type]
+                ref_no=p.ref_code,
+                description=p.description,
+                is_overdue=p.due_date < today,
             )
         )
     return events

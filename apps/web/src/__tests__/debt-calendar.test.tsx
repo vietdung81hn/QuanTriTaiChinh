@@ -10,6 +10,7 @@ const NORMAL_EVENT: DebtScheduleEvent = {
   amount: "5000000",
   debt_type: "receivable",
   ref_no: null,
+  description: null,
   is_overdue: false,
 };
 
@@ -19,6 +20,7 @@ const OVERDUE_EVENT: DebtScheduleEvent = {
   amount: "3000000",
   debt_type: "receivable",
   ref_no: null,
+  description: null,
   is_overdue: true,
 };
 

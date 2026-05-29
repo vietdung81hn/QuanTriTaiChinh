@@ -1,6 +1,8 @@
 # CLAUDE.md — QuanTriTaiChinh
 
-Multi-tenant SaaS platform for accounting data reporting and analysis. Customers connect their on-premise SQL Server (`KETOAN2026`, 15 accounting modules, 467 tables) via read-only credentials; the platform surfaces dashboards and reports from a PostgreSQL metadata store. Stack: FastAPI + React/Vite/TS + PostgreSQL + pyodbc.
+Multi-tenant SaaS platform for accounting data reporting and analysis. Each customer connects their own on-premise SQL Server (e.g. a MISA-style accounting DB with ~15 modules / ~467 tables — `KETOAN2026` is just a common example name, NOT the platform's database) via read-only credentials. The platform itself stores everything in a single PostgreSQL DB named `qtct`. Stack: FastAPI + React/Vite/TS + PostgreSQL + pyodbc.
+
+> **Working environment**: the platform's metadata DB is PostgreSQL `qtct` — that's where all dashboards, scenarios, baselines, etc. live. Each tenant has a separate SQL Server datasource configured in `tenant_datasources` (the customer's DB name is whatever the customer set; do not assume `KETOAN2026`). When user says "the database we're working with", they mean the tenant context (currently MATECH MOBILE), not a specific DB name.
 
 ## Repo structure
 
@@ -42,7 +44,9 @@ alembic upgrade head
 uvicorn app.main:app --reload
 
 # Test & lint
-pytest
+# ⚠ pytest TRUNCATE CASCADE bảng tenants → xoá sạch dữ liệu thực. Bắt buộc dùng DB riêng;
+# conftest.py refuse khởi chạy nếu DATABASE_URL không trỏ tới DB có tên chứa `test`.
+DATABASE_URL=postgresql+psycopg://qtct_app:change-me@localhost:5432/qtct_test pytest
 python -m ruff check app/
 
 # Bootstrap first internal admin (CLI only — never via HTTP)

@@ -25,6 +25,10 @@ const MarketingPage = lazy(() =>
   import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage }))
 );
 
+const UserGuidePage = lazy(() =>
+  import("./pages/user-guide/UserGuidePage").then((m) => ({ default: m.UserGuidePage }))
+);
+
 export function App() {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,6 +94,14 @@ export function App() {
             element={
               <Suspense fallback={<div className="loading">Loading...</div>}>
                 <MarketingPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/huong-dan/*"
+            element={
+              <Suspense fallback={<div className="loading">Loading...</div>}>
+                <UserGuidePage />
               </Suspense>
             }
           />

@@ -2,6 +2,8 @@ import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   BarChart2,
+  BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -19,6 +21,7 @@ import { TenantContext } from "../../lib/TenantContext";
 import { UsersPage } from "../../pages/users/UsersPage";
 import { DatasourceSettings } from "../datasources/DatasourceSettings";
 import { ReportNavigation } from "../reports/ReportNavigation";
+import { USER_GUIDE_ITEMS } from "../../pages/user-guide/guides";
 
 type NavItem = {
   to: string;
@@ -41,6 +44,51 @@ const QUAN_TRI: NavItem[] = [
   { to: "/cau-hinh", label: "Cấu Hình", icon: <Database size={15} />, match: "/cau-hinh" },
   { to: "/ho-tro", label: "Bản Quyền và Hỗ Trợ", icon: <HelpCircle size={15} />, disabled: true },
 ];
+
+function GuideSubmenu({ currentPath, collapsed }: { currentPath: string; collapsed: boolean }) {
+  const isOnGuideRoute = currentPath.startsWith("/huong-dan");
+  const [open, setOpen] = useState(isOnGuideRoute);
+
+  useEffect(() => {
+    if (isOnGuideRoute) setOpen(true);
+  }, [isOnGuideRoute]);
+
+  return (
+    <div className="sidebar-submenu">
+      <button
+        type="button"
+        className={`sidebar-nav-item sidebar-submenu-toggle${isOnGuideRoute ? " sidebar-nav-item--active" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        title="Hướng dẫn sử dụng"
+      >
+        <BookOpen size={15} />
+        <span className="sidebar-nav-label">Hướng dẫn sử dụng</span>
+        {!collapsed && (
+          <ChevronDown
+            size={13}
+            className={`sidebar-submenu-chevron${open ? " sidebar-submenu-chevron--open" : ""}`}
+          />
+        )}
+      </button>
+      {open && !collapsed && (
+        <div className="sidebar-submenu-list">
+          {USER_GUIDE_ITEMS.map((g) => {
+            const active = currentPath === g.path;
+            return (
+              <Link
+                key={g.path}
+                to={g.path}
+                className={`sidebar-submenu-item${active ? " sidebar-submenu-item--active" : ""}`}
+              >
+                {g.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function SidebarNav({ items, currentPath }: { items: NavItem[]; currentPath: string }) {
   return (
@@ -82,7 +130,18 @@ export function AppShell({ user, onLogout, children }: Props) {
   const [confirmedTenant, setConfirmedTenant] = useState(user.tenant_id ?? "");
   const [selectValue, setSelectValue] = useState(user.tenant_id ?? "");
   const [tenantStatus, setTenantStatus] = useState<"idle" | "loading" | "error">("idle");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 1024,
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1024px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setSidebarCollapsed(true);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   const location = useLocation();
   const path = location.pathname;
@@ -93,6 +152,7 @@ export function AppShell({ user, onLogout, children }: Props) {
   const isMarketing = path.startsWith("/marketing");
   const isUsers = path.startsWith("/users");
   const isCauHinh = path.startsWith("/cau-hinh");
+  const isUserGuide = path.startsWith("/huong-dan");
 
   useEffect(() => {
     if (!user.is_internal_admin) return;
@@ -155,6 +215,12 @@ export function AppShell({ user, onLogout, children }: Props) {
           <SidebarNav items={QUAN_TRI} currentPath={path} />
         </div>
 
+        {/* HƯỚNG DẪN */}
+        <div className="sidebar-section">
+          <div className="sidebar-section-label">HƯỚNG DẪN</div>
+          <GuideSubmenu currentPath={path} collapsed={sidebarCollapsed} />
+        </div>
+
         <div className="sidebar-spacer" />
 
         {/* Tenant selector (internal admin only) */}
@@ -198,7 +264,9 @@ export function AppShell({ user, onLogout, children }: Props) {
 
       <main className="content">
         <TenantContext.Provider value={confirmedTenant}>
-        {(isCashflow || isDebt || isForecast || isFinancial || isMarketing) ? (
+        {isUserGuide ? (
+          children
+        ) : (isCashflow || isDebt || isForecast || isFinancial || isMarketing) ? (
           user.is_internal_admin && !confirmedTenant ? (
             <div className="tenant-prompt">Vui lòng chọn tenant trong sidebar để xem dữ liệu.</div>
           ) : (

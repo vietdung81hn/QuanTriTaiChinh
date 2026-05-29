@@ -126,25 +126,33 @@ export function ForecastTab({ currency }: Props) {
                   key={s.key}
                   onClick={() => setActiveScenario(s.key)}
                   className={[
-                    "p-4 rounded-xl border-2 text-left transition-all",
+                    "min-h-[80px] px-4 py-3 rounded-xl border-2 transition-all flex flex-col justify-between",
                     isActive
-                      ? "border-blue-400 bg-blue-50"
+                      ? "border-blue-500 bg-blue-50"
                       : "border-gray-200 bg-white hover:border-gray-300",
                   ].join(" ")}
                 >
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className={`w-3 h-3 rounded-full`} style={{ background: s.color }} />
-                    <span className={`text-xs font-bold uppercase tracking-wider ${isActive ? "text-blue-700" : "text-gray-500"}`}>{s.mult}</span>
+                  {/* Top: dot + multiplier */}
+                  <div className="flex items-center gap-2">
+                    <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: s.color }} />
+                    <span className={`text-xl font-bold leading-none ${isActive ? "text-blue-700" : "text-gray-800"}`}>{s.mult}</span>
                   </div>
-                  <p className={`text-sm font-semibold ${isActive ? "text-blue-900" : "text-gray-700"}`}>{s.label.split(" (")[0]}</p>
+                  {/* Middle: scenario name */}
+                  <p className={`text-xs font-medium text-center ${isActive ? "text-blue-600" : "text-gray-500"}`}>
+                    {s.label.split(" (")[0]}
+                  </p>
+                  {/* Bottom: forecast value */}
                   {data.forecast.length > 0 && (() => {
-                    const lastFc = chartData.find((r) => r[s.key] !== undefined && r[s.key]! > 0);
                     const lastVal = data.forecast.reduce<number>((max, p) => {
                       const sc = data.scenarios?.[s.key];
                       const match = sc?.find((b) => b.year === p.year && b.month === p.month);
                       return match ? Math.max(max, Number(match.value)) : max;
                     }, 0);
-                    return <p className={`text-lg font-bold mt-0.5 ${isActive ? "text-blue-800" : "text-gray-900"}`}>{fmtMoney(lastVal)}</p>;
+                    return (
+                      <p className={`text-sm font-semibold tabular-nums text-right ${isActive ? "text-blue-800" : "text-gray-600"}`}>
+                        {fmtMoney(lastVal)}
+                      </p>
+                    );
                   })()}
                 </button>
               );

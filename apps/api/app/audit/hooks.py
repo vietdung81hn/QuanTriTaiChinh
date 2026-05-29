@@ -22,6 +22,8 @@ FOUNDATION_AUDIT_EVENTS = {
     "marketing_scenario_activated",
     "marketing_scenario_lines_bulk_upsert",
     "marketing_scenario_cloned",
+    "marketing_baseline_locked",
+    "marketing_baseline_unlocked",
     "login_success",
     "login_failed",
     "logout",
@@ -51,6 +53,15 @@ FOUNDATION_AUDIT_EVENTS = {
     "supplemental_data_updated",
     "supplemental_data_deleted",
     "debt_report_viewed",
+    "debt_plan_created",
+    "debt_plan_updated",
+    "debt_plan_deleted",
+    "debt_plan_duplicated",
+    "debt_plan_imported",
+    "debt_plan_payment_recorded",
+    "debt_plan_payment_deleted",
+    "debt_plan_attachment_uploaded",
+    "debt_plan_attachment_deleted",
     "forecast_plan_saved",
     "forecast_plan_deleted",
 }
@@ -601,4 +612,199 @@ def marketing_scenario_cloned(
         target_type="marketing_scenario",
         target_id=target_id,
         metadata={"source_id": str(source_id), "new_name": new_name},
+    )
+
+
+def marketing_baseline_locked(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    year: int,
+    name: str,
+    lines_count: int,
+) -> None:
+    write_foundation_event(
+        db,
+        "marketing_baseline_locked",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="marketing_scenario",
+        target_id=target_id,
+        metadata={"year": year, "name": name, "lines_count": lines_count},
+    )
+
+
+def marketing_baseline_unlocked(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+) -> None:
+    write_foundation_event(
+        db,
+        "marketing_baseline_unlocked",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="marketing_scenario",
+        target_id=target_id,
+    )
+
+
+# ── Debt plans ────────────────────────────────────────────────────────────────
+
+def debt_plan_created(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    plan_type: str,
+    amount_vnd: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_created",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan",
+        target_id=target_id,
+        metadata={"plan_type": plan_type, "amount_vnd": amount_vnd},
+    )
+
+
+def debt_plan_updated(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    changed: list[str],
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_updated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan",
+        target_id=target_id,
+        metadata={"changed": changed},
+    )
+
+
+def debt_plan_deleted(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, target_id: UUID
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_deleted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan",
+        target_id=target_id,
+    )
+
+
+def debt_plan_duplicated(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, count: int
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_duplicated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        metadata={"count": count},
+    )
+
+
+def debt_plan_imported(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, count: int, errors: int
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_imported",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        metadata={"created": count, "errors": errors},
+    )
+
+
+def debt_plan_payment_recorded(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    plan_id: UUID,
+    amount: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_payment_recorded",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan_payment",
+        target_id=target_id,
+        metadata={"plan_id": str(plan_id), "amount": amount},
+    )
+
+
+def debt_plan_payment_deleted(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    plan_id: UUID,
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_payment_deleted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan_payment",
+        target_id=target_id,
+        metadata={"plan_id": str(plan_id)},
+    )
+
+
+def debt_plan_attachment_uploaded(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    plan_id: UUID,
+    filename: str,
+    size_bytes: int,
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_attachment_uploaded",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan_attachment",
+        target_id=target_id,
+        metadata={"plan_id": str(plan_id), "filename": filename, "size_bytes": size_bytes},
+    )
+
+
+def debt_plan_attachment_deleted(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    plan_id: UUID,
+) -> None:
+    write_foundation_event(
+        db,
+        "debt_plan_attachment_deleted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="debt_plan_attachment",
+        target_id=target_id,
+        metadata={"plan_id": str(plan_id)},
     )

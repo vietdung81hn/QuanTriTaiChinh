@@ -236,13 +236,7 @@ def get_schedule_kpi(
     tid: UUID = Depends(_get_tid),
 ) -> DebtScheduleKpi:
     _check_permission(db, actor)
-    with _get_conn(db, tid) as conn:
-        try:
-            result = datasets.get_schedule_kpi(conn, year, month, debt_type)
-        except AppError:
-            raise
-        except Exception:
-            raise AppError("Query failed", status_code=502, code="datasource_connection_failed") from None
+    result = datasets.get_schedule_kpi(db, tid, year, month, debt_type)
     _audit(db, actor, "schedule/kpi", tid)
     db.commit()
     return result
@@ -261,13 +255,7 @@ def get_schedule_events(
 ) -> list[DebtScheduleEvent]:
     _check_permission(db, actor)
     ws = week_start if view == "week" else None
-    with _get_conn(db, tid) as conn:
-        try:
-            result = datasets.get_schedule_events(conn, year, month, ws, debt_type)
-        except AppError:
-            raise
-        except Exception:
-            raise AppError("Query failed", status_code=502, code="datasource_connection_failed") from None
+    result = datasets.get_schedule_events(db, tid, year, month, ws, debt_type)
     _audit(db, actor, "schedule/events", tid)
     db.commit()
     return result

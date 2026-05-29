@@ -8,7 +8,16 @@ export function DebtEventChip({ event }: { event: DebtScheduleEvent }) {
       ? { background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }
       : { background: "#fff7ed", color: "#c2410c", borderColor: "#fdba74" };
 
-  const label = event.account_object_name ?? event.ref_no ?? "—";
+  const name = event.account_object_name ?? "—";
+  const amount = formatVNDAbbrev(event.amount);
+  const desc = event.description ?? "";
+  const tooltip = desc ? `${name} · ${amount} · ${desc}` : `${name} · ${amount}`;
+
+  const lineStyle: React.CSSProperties = {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  };
 
   return (
     <div
@@ -17,17 +26,16 @@ export function DebtEventChip({ event }: { event: DebtScheduleEvent }) {
         border: "1px solid",
         borderRadius: 4,
         padding: "2px 5px",
-        fontSize: 11,
-        lineHeight: 1.4,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        fontSize: 10,
+        lineHeight: 1.3,
         margin: "1px 0",
         cursor: "default",
       }}
-      title={`${label} · ${formatVNDAbbrev(event.amount)}`}
+      title={tooltip}
     >
-      {label} · {formatVNDAbbrev(event.amount)}
+      <div style={{ ...lineStyle, fontWeight: 600, fontSize: 11 }}>{name}</div>
+      <div style={lineStyle}>{amount}</div>
+      {desc && <div style={{ ...lineStyle, opacity: 0.85 }}>{desc}</div>}
     </div>
   );
 }

@@ -78,6 +78,13 @@ class MarketingScenario(UuidPkMixin, Base):
     period_start: Mapped[date] = mapped_column(Date, nullable=False)
     period_end: Mapped[date] = mapped_column(Date, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Baseline = ảnh chụp kế hoạch ở 1 thời điểm; 1 baseline / (tenant, year) — enforced by partial unique index.
+    is_baseline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    baseline_for_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    baseline_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    baseline_locked_by_user_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

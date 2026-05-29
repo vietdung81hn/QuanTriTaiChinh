@@ -26,7 +26,7 @@ class DebtItem(BaseModel):
     debt_type: Literal["receivable", "payable"]
     status: Literal["outstanding", "paid", "overdue"]
     contract_code: str | None
-    inv_no: str | None
+    ref_no: str | None
     account_object_name: str | None
     amount: Decimal
     after_adjustment: None = None
@@ -92,4 +92,5 @@ class DebtScheduleEvent(BaseModel):
     amount: Decimal
     debt_type: Literal["receivable", "payable"]
     ref_no: str | None
+    description: str | None = None
     is_overdue: bool

@@ -231,6 +231,7 @@ export function PortfolioTab({ year, month, onYearChange, onMonthChange, refresh
           </div>
         </>
       )}
+
     </div>
   );
 }

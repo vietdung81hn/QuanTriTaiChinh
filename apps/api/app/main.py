@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     from app.cashflow.routes import cashflow_router, funds_router
     from app.datasources.routes import router as datasource_router
     from app.debt.routes import router as debt_router
+    from app.debt_plans.routes import router as debt_plans_router
     from app.financial.routes import router as financial_router
     from app.forecast.routes import router as forecast_router
     from app.marketing.routes import router as marketing_router
@@ -63,6 +64,7 @@ def create_app() -> FastAPI:
     app.include_router(cashflow_router, prefix="/cashflow")
     app.include_router(funds_router, prefix="/funds")
     app.include_router(debt_router, prefix="/debt")
+    app.include_router(debt_plans_router, prefix="/debt")
     app.include_router(forecast_router, prefix="/forecast")
     app.include_router(financial_router, prefix="/financial")
     app.include_router(marketing_router, prefix="/marketing")
