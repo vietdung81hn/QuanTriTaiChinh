@@ -6,8 +6,8 @@ import { AuthFlow } from "../features/auth/AuthFlow";
 describe("AuthFlow", () => {
   it("renders login form", () => {
     render(<AuthFlow onAuthenticated={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.getByText("Email")).toBeInTheDocument();
-    expect(screen.getByText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Đăng nhập" })).toBeInTheDocument();
+    expect(screen.getByText("Email đăng nhập")).toBeInTheDocument();
+    expect(screen.getByText("Mật khẩu")).toBeInTheDocument();
   });
 });

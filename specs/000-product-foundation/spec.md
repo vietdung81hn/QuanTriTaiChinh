@@ -33,6 +33,10 @@ Build the SaaS foundation for a multi-tenant finance reporting platform:
 - Internal SaaS admins must use MFA in MVP. MVP MFA method is Email OTP; TOTP can be added later.
 - Internal admins must explicitly select tenant context before viewing or managing tenant data. Cross-tenant access is audited separately.
 - Tenant admins may manage tenant users only when `tenant.allow_tenant_user_management` is enabled.
+- Tenant user management uses four system role presets: Tenant Admin, Manager, Accountant/Operator, and Viewer.
+- Tenant Admin assignment is restricted to internal SaaS admins; tenant admins may assign only non-admin system roles and tenant custom roles that do not contain `admin.*` permissions.
+- Internal SaaS admins may create, update, and delete tenant custom roles and configure role permissions. System role presets remain read-only in the role-permission UI.
+- Forecast read and write access are separate permissions: `forecast.view` allows viewing forecast plans, while `forecast.edit` is required to save or delete forecast plans.
 - Tenant admin MFA is configurable per tenant through `tenant.mfa_required_for_admin`; in MVP this is enforced at login, not as step-up auth per admin operation.
 - Login, MFA verification, and refresh endpoints must have brute-force/rate-limit protection.
 - Base report templates may be seeded from source-controlled JSON files, but runtime report templates and tenant customizations are stored in PostgreSQL JSONB with versioning.

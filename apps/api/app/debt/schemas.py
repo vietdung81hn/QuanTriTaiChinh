@@ -77,6 +77,7 @@ class DebtByCustomer(BaseModel):
     collected: Decimal
     collected_oc: Decimal = Decimal(0)
     closing_balance: Decimal
+    closing_balance_oc: Decimal = Decimal(0)
 
 
 class DebtScheduleKpi(BaseModel):

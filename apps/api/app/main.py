@@ -1,5 +1,6 @@
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,8 +26,19 @@ def _validate_startup() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.ai_analysis.cleanup import ai_cleanup_loop
+
     _validate_startup()
-    yield
+    settings = get_settings()
+    cleanup_task = asyncio.create_task(
+        ai_cleanup_loop(settings.ai_history_retention_days)
+    )
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
 
 
 def create_app() -> FastAPI:
@@ -42,6 +54,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
 
+    from app.ai_analysis.routes import router as ai_router
     from app.auth.routes import router as auth_router
     from app.cashflow.routes import cashflow_router, funds_router
     from app.datasources.routes import router as datasource_router
@@ -50,7 +63,7 @@ def create_app() -> FastAPI:
     from app.financial.routes import router as financial_router
     from app.forecast.routes import router as forecast_router
     from app.marketing.routes import router as marketing_router
-    from app.rbac.routes import router as rbac_router
+    from app.rbac.routes import permissions_router, roles_router
     from app.reports.routes import router as report_router
     from app.tenants.routes import router as tenant_router
     from app.users.routes import router as user_router
@@ -58,7 +71,8 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/auth")
     app.include_router(tenant_router, prefix="/tenants")
     app.include_router(user_router, prefix="/users")
-    app.include_router(rbac_router, prefix="/roles")
+    app.include_router(roles_router, prefix="/roles")
+    app.include_router(permissions_router, prefix="/permissions")
     app.include_router(datasource_router, prefix="/datasources")
     app.include_router(report_router, prefix="/reports")
     app.include_router(cashflow_router, prefix="/cashflow")
@@ -68,8 +82,8 @@ def create_app() -> FastAPI:
     app.include_router(forecast_router, prefix="/forecast")
     app.include_router(financial_router, prefix="/financial")
     app.include_router(marketing_router, prefix="/marketing")
+    app.include_router(ai_router, prefix="/ai")
     return app
 
 
 app = create_app()
-

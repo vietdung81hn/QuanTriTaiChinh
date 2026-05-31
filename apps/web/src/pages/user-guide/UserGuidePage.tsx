@@ -1,5 +1,9 @@
 import { Route, Routes, Navigate, NavLink } from "react-router-dom";
 import { USER_GUIDE_ITEMS } from "./guides";
+import { CashflowGuide } from "./CashflowGuide";
+import { DebtGuide } from "./DebtGuide";
+import { FinancialGuide } from "./FinancialGuide";
+import { ForecastGuide } from "./ForecastGuide";
 import { MarketingAnalyticsGuide } from "./MarketingAnalyticsGuide";
 
 export function UserGuidePage() {
@@ -25,7 +29,11 @@ export function UserGuidePage() {
 
       <div className="user-guide-content">
         <Routes>
-          <Route index element={<Navigate to="marketing-analytics" replace />} />
+          <Route index element={<Navigate to="quan-tri-dong-tien" replace />} />
+          <Route path="quan-tri-dong-tien" element={<CashflowGuide />} />
+          <Route path="cong-no" element={<DebtGuide />} />
+          <Route path="du-bao-dong-tien" element={<ForecastGuide />} />
+          <Route path="phan-tich-tai-chinh" element={<FinancialGuide />} />
           <Route path="marketing-analytics" element={<MarketingAnalyticsGuide />} />
         </Routes>
       </div>

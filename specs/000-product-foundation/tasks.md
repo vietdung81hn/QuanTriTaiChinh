@@ -212,6 +212,9 @@
 - [x] T090 Update `apps/api/README.md`, `apps/web/README.md`, and `infra/README.md` with local run instructions
 - [x] T091 Confirm no frontend response, log, audit event, or test fixture contains SQL Server password, raw connection string, refresh token raw value, or OTP raw code
 - [x] T092 Confirm feature remains within scope: no accounting writeback, no report builder, no raw user SQL, no subdomain work, no cashflow/debt/P&L implementation
+- [ ] T093 [US2] Extend RBAC role administration so internal admins can manage tenant custom roles, tenant admins can assign only non-admin roles, and regular users cannot access user/role management APIs
+- [ ] T094 [US2] Seed system role presets for Tenant Admin, Manager, Accountant/Operator, and Viewer; grant `forecast.edit` to write-capable presets and require it on forecast write endpoints
+- [ ] T095 [US5] Update the Quản Lý Quyền UI with user-type assignment, role badges, loading/empty/error states, and an internal-admin-only role permission matrix
 
 ---
 

@@ -67,8 +67,7 @@ export type DebtByCustomer = {
   collected: string;
   collected_oc: string;
   closing_balance: string;
-  thang_tt?: string | null;
-  so_tien_tt?: string | null;
+  closing_balance_oc?: string;
 };
 
 export type DebtScheduleKpi = {

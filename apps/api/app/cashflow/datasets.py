@@ -403,11 +403,14 @@ def _get_top_counterparties(
     else:
         combined_where = "WHERE t.type_indicator = ?"
 
+    ao_filter = "ao.IsCustomer = 1" if flow_type == 0 else "ao.IsVendor = 1"
+
     sql = (
         f"SELECT TOP {limit}\n"
         "    t.AccountObjectID, t.AccountObjectName,\n"
         "    SUM(t.TotalAmount) AS total_amount\n"
         f"FROM ({base_sql}) t\n"
+        f"JOIN AccountObject ao ON ao.AccountObjectID = t.AccountObjectID AND {ao_filter}\n"
         f"{combined_where}\n"
         "GROUP BY t.AccountObjectID, t.AccountObjectName\n"
         "ORDER BY total_amount DESC"

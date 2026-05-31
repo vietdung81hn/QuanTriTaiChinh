@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { useTenant } from "../../lib/TenantContext";
+import { useRegisterChartData } from "../../lib/PageContext";
 import type { PortfolioOverview, PortfolioPnlRollup } from "../../types/marketing";
 import { fetchPortfolioOverview, fetchPortfolioPnl } from "./api";
 import { fmtMoney, currencyLabel, type CurrencyMode } from "./components/currency";
@@ -76,6 +77,38 @@ export function PortfolioTab({ year, month, onYearChange, onMonthChange, refresh
 
   // Warning: any single app >15% of portfolio
   const dominantApp = data?.bcg_data.find((b) => Number(b.revenue_share_pct) > 15);
+
+  // ── AI context: register rendered chart data so the AI assistant can analyse it ──
+  const bcgChartData = useMemo(() => data ? {
+    period: { year, month },
+    stars:          data.bcg_data.filter(b => b.bcg_class === "star").map(b => ({ code: b.code, share_pct: Number(b.revenue_share_pct) })),
+    question_marks: data.bcg_data.filter(b => b.bcg_class === "question_mark").map(b => ({ code: b.code, share_pct: Number(b.revenue_share_pct) })),
+    cash_cows:      data.bcg_data.filter(b => b.bcg_class === "cash_cow").map(b => ({ code: b.code, share_pct: Number(b.revenue_share_pct) })),
+    dogs:           data.bcg_data.filter(b => b.bcg_class === "dog").map(b => ({ code: b.code, share_pct: Number(b.revenue_share_pct) })),
+  } : null, [data, year, month]);
+
+  const kpiData = useMemo(() => data ? {
+    period: { year, month },
+    actual_revenue: Number(data.total_revenue_actual),
+    plan_revenue: Number(data.total_revenue_plan),
+    kpi_pct: Number(data.kpi_pct),
+    apps_on_track: data.apps_on_track,
+    apps_total: data.apps_total,
+    mom_growth_pct: Number(data.mom_growth_pct),
+    total_spend: Number(data.total_spend),
+    portfolio_romi: Number(data.portfolio_romi),
+    gross_profit: Number(data.total_gross_profit),
+    net_profit: Number(data.total_net_profit),
+  } : null, [data, year, month]);
+
+  const topAppsData = useMemo(() => data ? {
+    period: { year, month },
+    apps: data.top_apps.slice(0, 10).map((a, i) => ({ rank: i + 1, code: a.code, revenue: Number(a.revenue) })),
+  } : null, [data, year, month]);
+
+  useRegisterChartData("bcg_matrix", bcgChartData, [bcgChartData]);
+  useRegisterChartData("kpi_overview", kpiData, [kpiData]);
+  useRegisterChartData("top_apps_revenue", topAppsData, [topAppsData]);
 
   return (
     <div className="flex flex-col gap-5">

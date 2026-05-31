@@ -24,7 +24,16 @@ export type ForecastSumRowOut = {
   flow_type: "thu" | "chi" | null;
 };
 
-export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut;
+export type ForecastFormulaRowOut = {
+  id: string;
+  sort_order: number;
+  row_type: "formula";
+  label: string;
+  formula: string;
+  flow_type: "thu" | "chi" | null;
+};
+
+export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut;
 
 export type ForecastPlanOut = {
   start_year: number;
@@ -55,4 +64,13 @@ export type SumRow = {
   flowType: "thu" | "chi" | null;
 };
 
-export type ForecastRow = DataRow | SumRow;
+export type FormulaRow = {
+  id: string;
+  rowType: "formula";
+  sortOrder: number;
+  label: string;
+  formula: string;
+  flowType: "thu" | "chi" | null;
+};
+
+export type ForecastRow = DataRow | SumRow | FormulaRow;

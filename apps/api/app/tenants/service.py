@@ -1,7 +1,9 @@
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 
 from app.audit import hooks as audit_hooks
 from app.db.context import set_app_context
+from app.rbac.models import Role, UserRole
 from app.security.passwords import hash_password
 from app.tenants.models import Tenant
 from app.tenants.repository import TenantRepository
@@ -36,6 +38,17 @@ class TenantService:
         self.db.add(admin)
         audit_hooks.tenant_created(self.db, actor_user_id=actor.id, target_id=tenant.id, slug=tenant.slug)
         self.db.flush()
+        tenant_admin_role = self.db.scalar(select(Role).where(Role.key == "tenant_admin", Role.tenant_id.is_(None)))
+        if tenant_admin_role is not None:
+            assignment = UserRole(tenant_id=tenant.id, user_id=admin.id, role_id=tenant_admin_role.id)
+            self.db.add(assignment)
+            self.db.flush()
+            audit_hooks.role_assigned(
+                self.db,
+                tenant_id=tenant.id,
+                actor_user_id=actor.id,
+                target_id=assignment.id,
+            )
         return tenant
 
     def update(self, tenant: Tenant, payload: TenantUpdate, actor: User) -> Tenant:

@@ -32,7 +32,16 @@ class ForecastSumRowOut(BaseModel):
     flow_type: str | None = None
 
 
-ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut
+class ForecastFormulaRowOut(BaseModel):
+    id: str
+    sort_order: int
+    row_type: Literal["formula"]
+    label: str
+    formula: str
+    flow_type: str | None = None
+
+
+ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut
 
 
 class ForecastPlanOut(BaseModel):
@@ -64,7 +73,16 @@ class ForecastSumRowIn(BaseModel):
     flow_type: str | None = None
 
 
-ForecastRowIn = ForecastDataRowIn | ForecastSumRowIn
+class ForecastFormulaRowIn(BaseModel):
+    id: str | None = None
+    row_type: Literal["formula"]
+    sort_order: int
+    label: str
+    formula: str = ""
+    flow_type: str | None = None
+
+
+ForecastRowIn = ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn
 
 
 class ForecastPlanSaveRequest(BaseModel):

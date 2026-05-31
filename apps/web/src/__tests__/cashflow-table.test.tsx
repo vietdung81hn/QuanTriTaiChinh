@@ -30,7 +30,7 @@ const FULL_PAGE: CashflowTransactionPage = {
 };
 
 describe("CashflowTable", () => {
-  it("renders 13 data column headers", () => {
+  it("renders 12 data column headers", () => {
     render(
       <CashflowTable
         data={FULL_PAGE}
@@ -41,7 +41,7 @@ describe("CashflowTable", () => {
         onRetry={() => {}}
       />
     );
-    const headers = ["Ngày giờ", "Người tạo", "Loại", "Nhóm", "Danh mục",
+    const headers = ["Ngày giờ", "Người tạo", "Loại", "Danh mục",
       "Quỹ", "Khách hàng", "Nhà cung cấp", "Hợp đồng", "Hóa đơn", "Số tiền", "Mô tả", "Ghi chú quan trọng"];
     headers.forEach((h) => expect(screen.getByText(h)).toBeInTheDocument());
   });

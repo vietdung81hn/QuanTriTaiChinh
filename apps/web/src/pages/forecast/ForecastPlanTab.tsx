@@ -5,7 +5,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { DataRow, ForecastPlanOut, ForecastRow, ListItemInfo, SumRow } from "../../types/forecast";
+import type { DataRow, ForecastPlanOut, ForecastRow, FormulaRow, ListItemInfo, SumRow } from "../../types/forecast";
 import {
   deleteForecastPlan,
   fetchForecastPlan,
@@ -70,6 +70,82 @@ export function computeSumAmounts(
   return { kh, tt };
 }
 
+function tokenize(s: string): string[] {
+  const toks: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    if (/\s/.test(s[i])) { i++; continue; }
+    if (/[+\-*/()]/.test(s[i])) { toks.push(s[i++]); continue; }
+    if (/[\d.]/.test(s[i])) {
+      let n = "";
+      while (i < s.length && /[\d.]/.test(s[i])) n += s[i++];
+      toks.push(n);
+    } else { i++; }
+  }
+  return toks;
+}
+
+function evalTokens(tokens: string[]): number {
+  let pos = 0;
+  function peek() { return tokens[pos]; }
+  function consume() { return tokens[pos++]; }
+  function parseExpr(): number {
+    let left = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = consume();
+      const right = parseTerm();
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
+  }
+  function parseTerm(): number {
+    let left = parseFactor();
+    while (peek() === "*" || peek() === "/") {
+      const op = consume();
+      const right = parseFactor();
+      left = op === "*" ? left * right : right !== 0 ? left / right : 0;
+    }
+    return left;
+  }
+  function parseFactor(): number {
+    if (peek() === "(") { consume(); const v = parseExpr(); consume(); return v; }
+    if (peek() === "-") { consume(); return -parseFactor(); }
+    const t = consume();
+    return t !== undefined ? parseFloat(t) || 0 : 0;
+  }
+  try { const v = parseExpr(); return isFinite(v) ? v : 0; } catch { return 0; }
+}
+
+function evalFormulaStr(formula: string, values: Record<string, number>): number {
+  const substituted = formula.replace(/\{([^}]+)\}/g, (_, name) => String(values[name] ?? 0));
+  if (!/^[\d\s.+\-*/()]+$/.test(substituted)) return 0;
+  return evalTokens(tokenize(substituted));
+}
+
+export function computeFormulaAmounts(
+  rows: ForecastRow[],
+  formulaRow: FormulaRow,
+  periodKey: number,
+): { kh: number; tt: number } {
+  const khMap: Record<string, number> = {};
+  const ttMap: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.id === formulaRow.id) continue;
+    if (r.rowType === "data") {
+      khMap[r.listItemName] = r.amounts[periodKey] ?? 0;
+      ttMap[r.listItemName] = r.actuals[periodKey] ?? 0;
+    } else if (r.rowType === "sum") {
+      const { kh, tt } = computeSumAmounts(rows, r, periodKey);
+      khMap[r.label] = kh;
+      ttMap[r.label] = tt;
+    }
+  }
+  return {
+    kh: evalFormulaStr(formulaRow.formula, khMap),
+    tt: evalFormulaStr(formulaRow.formula, ttMap),
+  };
+}
+
 export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
   return data.rows.map((r) => {
     if (r.row_type === "data") {
@@ -86,6 +162,15 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         amounts,
         actuals,
       } satisfies DataRow;
+    } else if (r.row_type === "formula") {
+      return {
+        id: r.id,
+        rowType: "formula" as const,
+        sortOrder: r.sort_order,
+        label: r.label,
+        formula: r.formula,
+        flowType: r.flow_type ?? null,
+      } satisfies FormulaRow;
     } else {
       return {
         id: r.id,
@@ -114,6 +199,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [addSumMenuOpen, setAddSumMenuOpen] = useState(false);
+  const addSumMenuRef = useRef<HTMLDivElement>(null);
 
   const periods = periodsInRange(startYear, startMonth, endYear, endMonth);
 
@@ -178,6 +265,35 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
     ]);
   }
 
+  function addFormulaRow() {
+    setRows((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        rowType: "formula",
+        sortOrder: prev.length,
+        label: "Công thức mới",
+        formula: "",
+        flowType: null,
+      } satisfies FormulaRow,
+    ]);
+  }
+
+  function updateFormulaRow(id: string, patch: Partial<FormulaRow>) {
+    setRows((prev) =>
+      prev.map((r) => (r.id === id && r.rowType === "formula" ? { ...r, ...patch } : r)),
+    );
+  }
+
+  useEffect(() => {
+    if (!addSumMenuOpen) return;
+    function h(e: MouseEvent) {
+      if (!addSumMenuRef.current?.contains(e.target as Node)) setAddSumMenuOpen(false);
+    }
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [addSumMenuOpen]);
+
   function removeRow(id: string) {
     setRows((prev) => prev.filter((r) => r.id !== id));
   }
@@ -221,6 +337,15 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               list_item_id: r.listItemId,
               list_item_name: r.listItemName,
               amounts: r.amounts,
+            };
+          } else if (r.rowType === "formula") {
+            return {
+              id: r.id,
+              row_type: "formula" as const,
+              sort_order: i,
+              label: r.label,
+              formula: r.formula,
+              flow_type: r.flowType,
             };
           } else {
             return {
@@ -278,9 +403,30 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
           {listItemsQuery.isError && `❌ Lỗi: ${(listItemsQuery.error as any)?.message}`}
           {listItemsQuery.isSuccess && `✅ ${listItems.length} mã TK`}
         </span>
-        <button className="btn btn-outline btn-outline-purple" onClick={addSumRow}>
-          + Thêm dòng SUM
-        </button>
+        <div ref={addSumMenuRef} style={{ position: "relative" }}>
+          <button
+            className="btn btn-outline btn-outline-purple"
+            onClick={() => setAddSumMenuOpen((v) => !v)}
+          >
+            + Thêm dòng SUM ▾
+          </button>
+          {addSumMenuOpen && (
+            <div className="fc-add-menu">
+              <button
+                className="fc-add-menu-item"
+                onClick={() => { addSumRow(); setAddSumMenuOpen(false); }}
+              >
+                Σ&nbsp; Tổng tự động
+              </button>
+              <button
+                className="fc-add-menu-item"
+                onClick={() => { addFormulaRow(); setAddSumMenuOpen(false); }}
+              >
+                ƒ&nbsp; Công thức (+-×÷)
+              </button>
+            </div>
+          )}
+        </div>
         <div style={{ flex: 1 }} />
         <button className="btn btn-outline" onClick={() => qc.invalidateQueries({ queryKey: ["forecast-plan", startYear, startMonth, endYear, endMonth, tenantId] })}>
           Làm mới
@@ -341,6 +487,24 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                       updateDataRow(row.id, { listItemId: id, listItemName: name })
                     }
                     onChangeAmount={(periodKey, val) => setAmount(row.id, periodKey, val)}
+                    onRemove={() => removeRow(row.id)}
+                  />
+                );
+              } else if (row.rowType === "formula") {
+                const formulaAmounts = Object.fromEntries(
+                  periods.map(({ year, month }) => {
+                    const pk = year * 100 + month;
+                    return [pk, computeFormulaAmounts(rows, row, pk)];
+                  }),
+                );
+                return (
+                  <FormulaRowComp
+                    key={row.id}
+                    row={row}
+                    periods={periods}
+                    amounts={formulaAmounts}
+                    otherRows={rows.filter((r) => r.id !== row.id && r.rowType !== "formula")}
+                    onUpdate={(patch) => updateFormulaRow(row.id, patch)}
                     onRemove={() => removeRow(row.id)}
                   />
                 );
@@ -464,7 +628,17 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
   function openConfig() {
     if (!btnRef.current) return;
     const rect = btnRef.current.getBoundingClientRect();
-    setMenuStyle({ position: "fixed", top: rect.bottom + 4, left: rect.left, zIndex: 9999 });
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const style: React.CSSProperties = { position: "fixed", left: rect.left, zIndex: 9999, overflowY: "auto" };
+    if (spaceBelow >= 120 || spaceBelow >= spaceAbove) {
+      style.top = rect.bottom + 4;
+      style.maxHeight = spaceBelow;
+    } else {
+      style.bottom = window.innerHeight - rect.top + 4;
+      style.maxHeight = spaceAbove;
+    }
+    setMenuStyle(style);
     setShowConfig(true);
   }
 
@@ -475,7 +649,10 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
       if (btnRef.current?.contains(t) || popupRef.current?.contains(t)) return;
       setShowConfig(false);
     }
-    function handleScroll() { setShowConfig(false); }
+    function handleScroll(e: Event) {
+      if (popupRef.current?.contains(e.target as Node)) return;
+      setShowConfig(false);
+    }
     document.addEventListener("mousedown", handleMouse);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
@@ -574,6 +751,168 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
         <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
           ✕
         </button>
+      </td>
+    </tr>
+  );
+}
+
+type FormulaRowProps = {
+  row: FormulaRow;
+  periods: Period[];
+  amounts: Record<number, { kh: number; tt: number }>;
+  otherRows: ForecastRow[];
+  onUpdate: (patch: Partial<FormulaRow>) => void;
+  onRemove: () => void;
+};
+
+function FormulaRowComp({ row, periods, amounts, otherRows, onUpdate, onRemove }: FormulaRowProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
+  const [showConfig, setShowConfig] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [editLabel, setEditLabel] = useState(row.label);
+  const [editFormula, setEditFormula] = useState(row.formula);
+  const cursorPos = useRef(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  function openConfig() {
+    setEditLabel(row.label);
+    setEditFormula(row.formula);
+    if (!btnRef.current) return;
+    const rect = btnRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const style: React.CSSProperties = { position: "fixed", left: Math.max(8, rect.left - 200), zIndex: 9999, overflowY: "auto" };
+    if (spaceBelow >= 120 || spaceBelow >= spaceAbove) {
+      style.top = rect.bottom + 4;
+      style.maxHeight = spaceBelow;
+    } else {
+      style.bottom = window.innerHeight - rect.top + 4;
+      style.maxHeight = spaceAbove;
+    }
+    setMenuStyle(style);
+    setShowConfig(true);
+  }
+
+  function saveConfig() {
+    onUpdate({ label: editLabel, formula: editFormula });
+    setShowConfig(false);
+  }
+
+  function insertRef(name: string) {
+    const ref = `{${name}}`;
+    const pos = cursorPos.current;
+    const next = editFormula.slice(0, pos) + ref + editFormula.slice(pos);
+    setEditFormula(next);
+    cursorPos.current = pos + ref.length;
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  function insertOp(op: string) {
+    const mapped = op === "−" ? " - " : op === "×" ? " * " : op === "÷" ? " / " : ` ${op} `;
+    const pos = cursorPos.current;
+    const next = editFormula.slice(0, pos) + mapped + editFormula.slice(pos);
+    setEditFormula(next);
+    cursorPos.current = pos + mapped.length;
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  useEffect(() => {
+    if (!showConfig) return;
+    function handleMouse(e: MouseEvent) {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || popupRef.current?.contains(t)) return;
+      setShowConfig(false);
+    }
+    function handleScroll(e: Event) {
+      if (popupRef.current?.contains(e.target as Node)) return;
+      setShowConfig(false);
+    }
+    document.addEventListener("mousedown", handleMouse);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", handleMouse);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [showConfig]);
+
+  const popup = showConfig
+    ? createPortal(
+        <div ref={popupRef} className="formula-config-popup" style={menuStyle} onMouseDown={(e) => e.stopPropagation()}>
+          <div className="formula-config-title">Thiết lập công thức</div>
+          <label className="formula-config-label">Tên dòng</label>
+          <input type="text" className="formula-config-input" value={editLabel} onChange={(e) => setEditLabel(e.target.value)} />
+          <label className="formula-config-label">Công thức</label>
+          <textarea
+            ref={textareaRef}
+            className="formula-config-textarea"
+            value={editFormula}
+            onChange={(e) => { setEditFormula(e.target.value); cursorPos.current = e.target.selectionStart; }}
+            onKeyUp={(e) => { cursorPos.current = (e.target as HTMLTextAreaElement).selectionStart; }}
+            onClick={(e) => { cursorPos.current = (e.target as HTMLTextAreaElement).selectionStart; }}
+            rows={3}
+            placeholder="Vi du: {Tong thu} - {Tong chi}"
+          />
+          {otherRows.length > 0 && (
+            <>
+              <label className="formula-config-label">Chen tham chieu</label>
+              <div className="formula-ref-list">
+                {otherRows.map((r) => {
+                  const name = r.rowType === "data" ? (r.listItemName || r.listItemId) : (r as SumRow).label;
+                  return (
+                    <button key={r.id} className="formula-ref-btn" onClick={() => insertRef(name)} title={`{${name}}`}>
+                      {name || "(chua dat ten)"}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <div className="formula-ops">
+            {["+", "−", "×", "÷", "(", ")"].map((op) => (
+              <button key={op} className="formula-op-btn" onClick={() => insertOp(op)}>{op}</button>
+            ))}
+          </div>
+          <div className="formula-config-actions">
+            <button className="btn btn-secondary" onClick={() => setShowConfig(false)}>Hủy</button>
+            <button className="btn btn-primary" onClick={saveConfig}>Lưu</button>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
+  return (
+    <tr
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
+      className="forecast-formula-row"
+    >
+      <td className="forecast-col-label">
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
+          <span className="formula-sigma">f</span>
+          <span className="forecast-formula-label">{row.label || "(cong thuc)"}</span>
+          <button ref={btnRef} type="button" className="forecast-config-btn" onClick={() => showConfig ? setShowConfig(false) : openConfig()} title="Chinh sua cong thuc">✎</button>
+          {popup}
+        </div>
+      </td>
+      {periods.map(({ year, month }) => {
+        const pk = year * 100 + month;
+        const { kh, tt } = amounts[pk] ?? { kh: 0, tt: 0 };
+        const cl = tt - kh;
+        return (
+          <Fragment key={pk}>
+            <td className="forecast-cell-kh forecast-cell-formula">{kh ? fmt(kh) : ""}</td>
+            <td className="forecast-cell-tt forecast-cell-formula">{tt ? fmt(tt) : ""}</td>
+            <td className={`forecast-cell-cl forecast-cell-formula${cl > 0 ? " forecast-variance-pos" : cl < 0 ? " forecast-variance-neg" : ""}`}>{fmtVariance(cl)}</td>
+            <td className={`forecast-cell-pct forecast-cell-formula${cl > 0 ? " forecast-variance-pos" : cl < 0 ? " forecast-variance-neg" : ""}`}>{fmtPct(tt, kh)}</td>
+          </Fragment>
+        );
+      })}
+      <td className="forecast-col-action">
+        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xoa dong">✕</button>
       </td>
     </tr>
   );

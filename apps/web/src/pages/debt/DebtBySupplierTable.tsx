@@ -1,18 +1,10 @@
-import { useState } from "react";
 import type { DebtByCustomer } from "../../types/debt";
 import { formatVND } from "../cashflow/utils";
-
-type SupplEntry = { thang_tt: string; so_tien_tt: string; nguyen_te: string; so_tien_nt: string };
-
-const CURRENCIES = ["VND", "USD", "EUR", "JPY", "CNY"];
 
 type Props = {
   data: DebtByCustomer[] | undefined;
   loading: boolean;
   year: number;
-  targetPeriod: string | null;
-  supplMap: Record<string, SupplEntry>;
-  onSave: (accountObjectId: string, soTienTt: string, nguyenTe: string, soTienNt: string) => Promise<void>;
 };
 
 const HEADERS: { label: string; color?: string }[] = [
@@ -21,21 +13,12 @@ const HEADERS: { label: string; color?: string }[] = [
   { label: "NT đầu kỳ" },
   { label: "Phát sinh trong kỳ" },
   { label: "NT phát sinh" },
-  { label: "Đã trả trong kỳ",  color: "#22c55e" },
+  { label: "Đã trả trong kỳ", color: "#22c55e" },
   { label: "NT đã trả" },
-  { label: "Dư nợ cuối kỳ",   color: "#2563eb" },
-  { label: "Tháng TT",        color: "#7c3aed" },
-  { label: "Nguyên tệ",       color: "#7c3aed" },
-  { label: "Số tiền NT",      color: "#7c3aed" },
-  { label: "Số tiền TT",      color: "#7c3aed" },
+  { label: "Dư nợ cuối kỳ",  color: "#2563eb" },
+  { label: "Dư nợ cuối kỳ NT" },
 ];
 const TOTAL_COLS = HEADERS.length;
-
-function fmtPeriod(period: string | null): string {
-  if (!period) return "—";
-  const [yyyy, mm] = period.split("-");
-  return `${mm}/${yyyy}`;
-}
 
 function SkeletonRow() {
   return (
@@ -47,43 +30,7 @@ function SkeletonRow() {
   );
 }
 
-
-export function DebtBySupplierTable({ data, loading, year, targetPeriod, supplMap, onSave }: Props) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editNguyenTe, setEditNguyenTe] = useState("VND");
-  const [editSoTienNt, setEditSoTienNt] = useState("");
-  const [editSoTienTt, setEditSoTienTt] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  function startEdit(id: string) {
-    if (!targetPeriod) return;
-    const s = supplMap[id];
-    setEditingId(id);
-    setEditNguyenTe(s?.nguyen_te || "VND");
-    setEditSoTienNt(s?.so_tien_nt ?? "");
-    setEditSoTienTt(s?.so_tien_tt ?? "");
-    setSaveError(null);
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setSaveError(null);
-  }
-
-  async function commitEdit(id: string) {
-    setSaving(true);
-    try {
-      await onSave(id, editSoTienTt, editNguyenTe, editSoTienNt);
-      setEditingId(null);
-      setSaveError(null);
-    } catch {
-      setSaveError("Lưu thất bại, vui lòng thử lại");
-    } finally {
-      setSaving(false);
-    }
-  }
-
+export function DebtBySupplierTable({ data, loading, year }: Props) {
   return (
     <div className="data-table-wrap">
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
@@ -124,119 +71,33 @@ export function DebtBySupplierTable({ data, loading, year, targetPeriod, supplMa
                   </td>
                 </tr>
               )
-              : data.map((row) => {
-                const isEditing = editingId === row.account_object_id;
-                const supp = supplMap[row.account_object_id];
-                return (
-                  <tr key={row.account_object_id}>
-                    <td style={{ fontWeight: 500 }}>{row.account_object_name}</td>
-                    <td style={{ color: "#6b7280", textDecoration: "underline" }}>
-                      {formatVND(row.opening_balance)}
-                    </td>
-                    <td style={{ color: "#6b7280" }}>
-                      {Number(row.opening_balance_oc).toLocaleString("vi-VN")}
-                    </td>
-                    <td style={{ color: "#6b7280", textDecoration: "underline" }}>
-                      {formatVND(row.incurred)}
-                    </td>
-                    <td style={{ color: "#6b7280" }}>
-                      {Number(row.incurred_oc).toLocaleString("vi-VN")}
-                    </td>
-                    <td>{Number(row.collected) > 0 ? formatVND(row.collected) : "-"}</td>
-                    <td style={{ color: "#6b7280" }}>
-                      {Number(row.collected_oc) > 0 ? Number(row.collected_oc).toLocaleString("vi-VN") : "-"}
-                    </td>
-                    <td style={{ fontWeight: 700, color: "#2563eb" }}>
-                      {formatVND(row.closing_balance)}
-                    </td>
-                    <td style={{ color: "#7c3aed" }}>
-                      <span style={{ opacity: targetPeriod ? 1 : 0.4 }}>
-                        {fmtPeriod(targetPeriod)}
-                      </span>
-                    </td>
-                    <td
-                      onClick={() => !isEditing && startEdit(row.account_object_id)}
-                      style={{ cursor: isEditing ? "default" : targetPeriod ? "pointer" : "default", color: "#7c3aed" }}
-                    >
-                      {isEditing ? (
-                        <select
-                          value={editNguyenTe}
-                          onChange={e => setEditNguyenTe(e.target.value)}
-                          style={{ fontSize: 12 }}
-                        >
-                          {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                      ) : (
-                        <span style={{ opacity: supp?.nguyen_te ? 1 : 0.4 }}>
-                          {supp?.nguyen_te || "—"}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      onClick={() => !isEditing && startEdit(row.account_object_id)}
-                      style={{ cursor: isEditing ? "default" : targetPeriod ? "pointer" : "default", color: "#7c3aed" }}
-                    >
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          value={editSoTienNt}
-                          onChange={e => setEditSoTienNt(e.target.value)}
-                          placeholder="0"
-                          style={{ width: 90, fontSize: 12 }}
-                          onKeyDown={e => {
-                            if (e.key === "Enter") commitEdit(row.account_object_id);
-                            if (e.key === "Escape") cancelEdit();
-                          }}
-                        />
-                      ) : (
-                        <span style={{ opacity: supp?.so_tien_nt ? 1 : 0.4 }}>
-                          {supp?.so_tien_nt ? Number(supp.so_tien_nt).toLocaleString() : "—"}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      onClick={() => !isEditing && startEdit(row.account_object_id)}
-                      style={{ cursor: isEditing && targetPeriod ? "default" : targetPeriod ? "pointer" : "default", color: "#7c3aed" }}
-                    >
-                      {isEditing ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                          <input
-                            type="number"
-                            value={editSoTienTt}
-                            onChange={e => setEditSoTienTt(e.target.value)}
-                            placeholder="0"
-                            style={{ width: 110, fontSize: 12 }}
-                            onKeyDown={e => {
-                              if (e.key === "Enter") commitEdit(row.account_object_id);
-                              if (e.key === "Escape") cancelEdit();
-                            }}
-                          />
-                          <button
-                            onClick={() => commitEdit(row.account_object_id)}
-                            disabled={saving}
-                            style={{ fontSize: 12, padding: "2px 6px", cursor: "pointer" }}
-                          >
-                            {saving ? "…" : "✓"}
-                          </button>
-                          <button
-                            onClick={cancelEdit}
-                            style={{ fontSize: 12, padding: "2px 6px", cursor: "pointer" }}
-                          >
-                            ✕
-                          </button>
-                          {saveError && (
-                            <div style={{ color: "#ef4444", fontSize: 11 }}>{saveError}</div>
-                          )}
-                        </div>
-                      ) : (
-                        <span style={{ opacity: supp?.so_tien_tt ? 1 : 0.4 }}>
-                          {supp?.so_tien_tt ? formatVND(supp.so_tien_tt) : "—"}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
+              : data.map((row) => (
+                <tr key={row.account_object_id}>
+                  <td style={{ fontWeight: 500 }}>{row.account_object_name}</td>
+                  <td style={{ color: "#6b7280", textDecoration: "underline" }}>
+                    {formatVND(row.opening_balance)}
+                  </td>
+                  <td style={{ color: "#6b7280" }}>
+                    {Number(row.opening_balance_oc).toLocaleString("vi-VN")}
+                  </td>
+                  <td style={{ color: "#6b7280", textDecoration: "underline" }}>
+                    {formatVND(row.incurred)}
+                  </td>
+                  <td style={{ color: "#6b7280" }}>
+                    {Number(row.incurred_oc).toLocaleString("vi-VN")}
+                  </td>
+                  <td>{Number(row.collected) > 0 ? formatVND(row.collected) : "-"}</td>
+                  <td style={{ color: "#6b7280" }}>
+                    {Number(row.collected_oc) > 0 ? Number(row.collected_oc).toLocaleString("vi-VN") : "-"}
+                  </td>
+                  <td style={{ fontWeight: 700, color: "#2563eb" }}>
+                    {formatVND(row.closing_balance)}
+                  </td>
+                  <td style={{ color: "#6b7280" }}>
+                    {Number(row.closing_balance_oc ?? 0).toLocaleString("vi-VN")}
+                  </td>
+                </tr>
+              ))
           }
         </tbody>
       </table>

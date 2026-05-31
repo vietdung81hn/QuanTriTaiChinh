@@ -11,7 +11,7 @@ from app.db.context import set_app_context
 from app.db.session import get_db
 from app.rbac.models import Role, UserRole
 from app.users.models import User
-from app.users.schemas import UserCreate, UserRead, UserRoleChange, UserUpdate
+from app.users.schemas import PasswordReset, UserCreate, UserRead, UserRoleChange, UserUpdate
 from app.users.service import UserService
 
 router = APIRouter(tags=["users"])
@@ -35,7 +35,9 @@ def list_users(
     if actor.is_internal_admin:
         set_app_context(db, user_id=actor.id, tenant_id=tid, is_internal_admin=True)
 
-    users = UserService(db).list_for_tenant(tid)
+    service = UserService(db)
+    service.require_user_manager(actor)
+    users = service.list_for_tenant(tid)
 
     role_rows = db.execute(
         select(UserRole.user_id, Role.id.label("role_id"), Role.key, Role.name)
@@ -59,8 +61,12 @@ def create_user(
     payload: UserCreate,
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
+    tenant_id: UUID | None = Query(None),
 ) -> User:
-    user = UserService(db).create_for_tenant(payload, actor)
+    tid = _effective_tid(actor, tenant_id)
+    if actor.is_internal_admin:
+        set_app_context(db, user_id=actor.id, tenant_id=tid, is_internal_admin=True)
+    user = UserService(db).create_for_tenant(payload, actor, tid)
     db.commit()
     return user
 
@@ -82,6 +88,24 @@ def update_user(
     result = UserService(db).update_for_tenant(user, payload, actor, tid)
     db.commit()
     return result
+
+
+@router.post("/{user_id}/reset-password", status_code=204, dependencies=[Depends(verify_csrf)])
+def reset_password(
+    user_id: UUID,
+    payload: PasswordReset,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tenant_id: UUID | None = Query(None),
+) -> None:
+    tid = _effective_tid(actor, tenant_id)
+    if actor.is_internal_admin:
+        set_app_context(db, user_id=actor.id, tenant_id=tid, is_internal_admin=True)
+    user = db.scalar(select(User).where(User.id == user_id))
+    if user is None or user.tenant_id != tid:
+        raise AppError("User not found", status_code=404, code="user_not_found")
+    UserService(db).reset_password(user, payload.new_password, actor, tid)
+    db.commit()
 
 
 @router.post("/{user_id}/roles", status_code=204, dependencies=[Depends(verify_csrf)])

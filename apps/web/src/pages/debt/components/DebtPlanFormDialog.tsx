@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   addDebtPlanPayment,
@@ -63,6 +63,7 @@ function predictedStatusBadge(due_date: string, paid_amount: string, amount_vnd:
 }
 
 export function DebtPlanFormDialog({ open, initial, tenantId, onClose, onSaved }: Props) {
+  const overlayDownRef = useRef(false);
   const [form, setForm] = useState<DebtPlanCreateInput>(DEFAULT_FORM);
   const [accountObjects, setAccountObjects] = useState<AccountObjectLookup[]>([]);
   const [employees, setEmployees] = useState<AccountObjectLookup[]>([]);
@@ -296,8 +297,19 @@ export function DebtPlanFormDialog({ open, initial, tenantId, onClose, onSaved }
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content debt-plan-dialog" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="modal-overlay"
+      onMouseDown={(e) => { overlayDownRef.current = e.target === e.currentTarget; }}
+      onMouseUp={(e) => {
+        if (overlayDownRef.current && e.target === e.currentTarget) onClose();
+        overlayDownRef.current = false;
+      }}
+    >
+      <div
+        className="modal-content debt-plan-dialog"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2>{initial ? "Chỉnh sửa kế hoạch công nợ" : "Thêm kế hoạch công nợ"}</h2>
           <button className="modal-close" onClick={onClose}>×</button>

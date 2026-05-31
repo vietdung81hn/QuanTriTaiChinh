@@ -381,18 +381,23 @@ def get_debt_by_customer(
         incurred = _dec(row[3])
         collected = _dec(row[4])
         closing = opening + incurred - collected
+        opening_oc = _dec(row[5])
+        incurred_oc = _dec(row[6])
+        collected_oc = _dec(row[7])
+        closing_oc = opening_oc + incurred_oc - collected_oc
 
         result.append(
             DebtByCustomer(
                 account_object_id=obj_id,
                 account_object_name=row[1] or "",
                 opening_balance=opening,
-                opening_balance_oc=_dec(row[5]),
+                opening_balance_oc=opening_oc,
                 incurred=incurred,
-                incurred_oc=_dec(row[6]),
+                incurred_oc=incurred_oc,
                 collected=collected,
-                collected_oc=_dec(row[7]),
+                collected_oc=collected_oc,
                 closing_balance=closing,
+                closing_balance_oc=closing_oc,
             )
         )
 
@@ -449,17 +454,22 @@ def get_debt_by_supplier(
         incurred = _dec(row[3])
         paid = _dec(row[4])
         closing = opening + incurred - paid
+        opening_oc = _dec(row[5])
+        incurred_oc = _dec(row[6])
+        paid_oc = _dec(row[7])
+        closing_oc = opening_oc + incurred_oc - paid_oc
         result.append(
             DebtByCustomer(
                 account_object_id=obj_id,
                 account_object_name=row[1] or "",
                 opening_balance=opening,
-                opening_balance_oc=_dec(row[5]),
+                opening_balance_oc=opening_oc,
                 incurred=incurred,
-                incurred_oc=_dec(row[6]),
+                incurred_oc=incurred_oc,
                 collected=paid,
-                collected_oc=_dec(row[7]),
+                collected_oc=paid_oc,
                 closing_balance=closing,
+                closing_balance_oc=closing_oc,
             )
         )
 

@@ -11,7 +11,7 @@ type Props = {
 };
 
 const COL_HEADERS = [
-  "Ngày giờ", "Người tạo", "Loại", "Nhóm", "Danh mục",
+  "Ngày giờ", "Người tạo", "Loại", "Danh mục",
   "Quỹ", "Khách hàng", "Nhà cung cấp", "Hợp đồng", "Hóa đơn",
   "Số tiền", "Mô tả", "Ghi chú quan trọng",
 ];
@@ -87,7 +87,6 @@ export function CashflowTable({ data, loading, error, filter, onPageChange, onRe
               {isInflow ? "Thu" : "Chi"}
             </span>
           </td>
-          <td>{tx.group_name ?? "—"}</td>
           <td>{tx.category_name ?? "—"}</td>
           <td>{tx.fund_name ?? "—"}</td>
           <td>{tx.customer_name ?? "—"}</td>

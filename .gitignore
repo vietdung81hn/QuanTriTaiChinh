@@ -39,3 +39,12 @@ temp/
 # Machine-local tooling state
 .claude/settings.local.json
 .agents/
+
+# MCP / browser automation artifacts
+.playwright-mcp/
+
+# Database backups (may contain real tenant data — never commit)
+backups/
+
+# Debug/QA screenshots in repo root
+/*.png

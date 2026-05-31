@@ -67,6 +67,57 @@ paths:
       responses:
         "201":
           description: Tenant user created
+  /permissions:
+    get:
+      summary: List permission catalog for role management
+      responses:
+        "200":
+          description: Permission list
+  /roles:
+    get:
+      summary: List tenant-visible roles
+      parameters:
+        - name: tenant_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: include_permissions
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Role list
+    post:
+      summary: Create tenant custom role
+      responses:
+        "201":
+          description: Role created
+        "403":
+          description: Internal admin required
+  /roles/{role_id}:
+    patch:
+      summary: Update tenant custom role
+      parameters:
+        - name: role_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Role updated
+        "403":
+          description: Internal admin required
+    delete:
+      summary: Delete unused tenant custom role
+      parameters:
+        - name: role_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Role deleted
+        "409":
+          description: Role still assigned to users
   /datasources:
     get:
       summary: List tenant datasource metadata
@@ -379,6 +430,44 @@ paths:
 
 components:
   schemas:
+    PermissionRead:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        description: { type: string }
+        group: { type: string }
+
+    RoleRead:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid, nullable: true }
+        key: { type: string }
+        name: { type: string }
+        is_system: { type: boolean }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/PermissionRead" }
+        user_count: { type: integer }
+
+    RoleCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        permission_keys:
+          type: array
+          items: { type: string }
+
+    RoleUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        permission_keys:
+          type: array
+          items: { type: string }
+
     AppPortfolioCreate:
       type: object
       required: [code, name, category]
@@ -578,4 +667,3 @@ components:
           additionalProperties:
             type: array
             items: { $ref: "#/components/schemas/ForecastPoint" }
-

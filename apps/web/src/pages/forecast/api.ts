@@ -45,6 +45,15 @@ export type SavePlanPayload = {
         label: string;
         use_range: boolean;
         excluded_row_ids: string[];
+        flow_type?: string | null;
+      }
+    | {
+        id?: string;
+        row_type: "formula";
+        sort_order: number;
+        label: string;
+        formula: string;
+        flow_type?: string | null;
       }
   >;
 };

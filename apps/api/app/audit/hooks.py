@@ -38,8 +38,13 @@ FOUNDATION_AUDIT_EVENTS = {
     "tenant_updated",
     "user_created",
     "user_updated",
+    "role_created",
+    "role_updated",
+    "role_deleted",
     "role_assigned",
     "role_removed",
+    "role_permission_granted",
+    "role_permission_revoked",
     "datasource_created",
     "datasource_updated",
     "datasource_deleted",
@@ -64,6 +69,12 @@ FOUNDATION_AUDIT_EVENTS = {
     "debt_plan_attachment_deleted",
     "forecast_plan_saved",
     "forecast_plan_deleted",
+    "ai_analysis_query_submitted",
+    "ai_analysis_completed",
+    "ai_llm_config_updated",
+    "ai_settings_updated",
+    "password_changed",
+    "password_reset",
 }
 
 
@@ -221,6 +232,101 @@ def role_removed(db: Session, *, tenant_id: UUID, actor_user_id: UUID, target_id
         actor_user_id=actor_user_id,
         target_type="user_role",
         target_id=target_id,
+    )
+
+
+def role_created(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    role_key: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "role_created",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="role",
+        target_id=target_id,
+        metadata={"role_key": role_key},
+    )
+
+
+def role_updated(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    changed: list[str],
+) -> None:
+    write_foundation_event(
+        db,
+        "role_updated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="role",
+        target_id=target_id,
+        metadata={"changed": changed},
+    )
+
+
+def role_deleted(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    role_key: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "role_deleted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="role",
+        target_id=target_id,
+        metadata={"role_key": role_key},
+    )
+
+
+def role_permission_granted(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    permission_key: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "role_permission_granted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="role",
+        target_id=target_id,
+        metadata={"permission_key": permission_key},
+    )
+
+
+def role_permission_revoked(
+    db: Session,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    target_id: UUID,
+    permission_key: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "role_permission_revoked",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="role",
+        target_id=target_id,
+        metadata={"permission_key": permission_key},
     )
 
 
@@ -416,6 +522,62 @@ def forecast_plan_deleted(db: Session, *, tenant_id: UUID, actor_user_id: UUID, 
         tenant_id=tenant_id,
         actor_user_id=actor_user_id,
         metadata={"year": year},
+    )
+
+
+# ── AI financial assistant ─────────────────────────────────────────────────
+
+def ai_analysis_query_submitted(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, target_id: UUID, provider: str
+) -> None:
+    write_foundation_event(
+        db,
+        "ai_analysis_query_submitted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="ai_conversation",
+        target_id=target_id,
+        metadata={"provider": provider},
+    )
+
+
+def ai_analysis_completed(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, target_id: UUID, tools_used: list[str]
+) -> None:
+    write_foundation_event(
+        db,
+        "ai_analysis_completed",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="ai_conversation",
+        target_id=target_id,
+        metadata={"tools_used": tools_used},
+    )
+
+
+def ai_llm_config_updated(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, provider: str, action: str
+) -> None:
+    write_foundation_event(
+        db,
+        "ai_llm_config_updated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="tenant_llm_config",
+        metadata={"provider": provider, "action": action},
+    )
+
+
+def ai_settings_updated(
+    db: Session, *, tenant_id: UUID, actor_user_id: UUID, changed: dict[str, Any]
+) -> None:
+    write_foundation_event(
+        db,
+        "ai_settings_updated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="tenant_ai_settings",
+        metadata={"changed": changed},
     )
 
 
@@ -807,4 +969,26 @@ def debt_plan_attachment_deleted(
         target_type="debt_plan_attachment",
         target_id=target_id,
         metadata={"plan_id": str(plan_id)},
+    )
+
+
+def password_changed(db: Session, *, tenant_id: UUID | None, actor_user_id: UUID, target_id: UUID) -> None:
+    write_foundation_event(
+        db,
+        "password_changed",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="user",
+        target_id=target_id,
+    )
+
+
+def password_reset(db: Session, *, tenant_id: UUID, actor_user_id: UUID, target_id: UUID) -> None:
+    write_foundation_event(
+        db,
+        "password_reset",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="user",
+        target_id=target_id,
     )

@@ -16,6 +16,7 @@ SECRET_KEYS = {
     "secret_ref",
     "otp",
     "code",
+    "api_key",
 }
 
 CONNECTION_PASSWORD_RE = re.compile(r"(?i)(password|pwd)\s*=\s*([^;]+)")

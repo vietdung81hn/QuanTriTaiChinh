@@ -21,6 +21,8 @@ from app.forecast.models import ForecastPlanAmount, ForecastPlanRow
 from app.forecast.schemas import (
     ForecastDataRowIn,
     ForecastDataRowOut,
+    ForecastFormulaRowIn,
+    ForecastFormulaRowOut,
     ForecastPlanOut,
     ForecastPlanSaveRequest,
     ForecastRowOut,
@@ -34,7 +36,8 @@ from app.users.models import User
 
 router = APIRouter(tags=["forecast"])
 
-_PERMISSION = "forecast.view"
+_READ_PERMISSION = "forecast.view"
+_WRITE_PERMISSION = "forecast.edit"
 
 
 def _get_tid(
@@ -96,8 +99,8 @@ def _get_conn(db: Session, tid: UUID) -> Generator:
         conn.close()
 
 
-def _check_permission(db: Session, actor: User) -> None:
-    if not RbacService(db).has_permission(actor, _PERMISSION):
+def _check_permission(db: Session, actor: User, permission_key: str = _READ_PERMISSION) -> None:
+    if not RbacService(db).has_permission(actor, permission_key):
         raise AppError("Forbidden", status_code=403, code="forbidden")
 
 
@@ -191,6 +194,17 @@ def get_forecast_plan(
                     actuals=actuals_map.get(r.list_item_id or "", {}),
                 )
             )
+        elif r.row_type == "formula":
+            out_rows.append(
+                ForecastFormulaRowOut(
+                    id=rid,
+                    sort_order=r.sort_order,
+                    row_type="formula",
+                    label=r.label or "",
+                    formula=r.formula or "",
+                    flow_type=r.flow_type,
+                )
+            )
         else:
             out_rows.append(
                 ForecastSumRowOut(
@@ -218,7 +232,7 @@ def save_forecast_plan(
     actor: User = Depends(get_current_user),
     tid: UUID = Depends(_get_tid),
 ) -> ForecastPlanOut:
-    _check_permission(db, actor)
+    _check_permission(db, actor, _WRITE_PERMISSION)
 
     # Load all existing rows for this tenant
     existing: dict[UUID, ForecastPlanRow] = {
@@ -233,21 +247,20 @@ def save_forecast_plan(
         db.delete(existing[eid])
 
     # Upsert rows
-    saved_rows: list[tuple[UUID, ForecastDataRowIn | ForecastSumRowIn]] = []
+    saved_rows: list[tuple[UUID, ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn]] = []
     for row_in in body.rows:
         row_id = UUID(row_in.id) if row_in.id else UUID(int=0)  # id is always set by frontend
         if row_id in existing:
+            if isinstance(row_in, ForecastDataRowIn):
+                extra = dict(list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name)
+            elif isinstance(row_in, ForecastFormulaRowIn):
+                extra = dict(label=row_in.label, formula=row_in.formula, flow_type=row_in.flow_type)
+            else:
+                extra = dict(label=row_in.label, use_range=row_in.use_range, excluded_row_ids=row_in.excluded_row_ids, flow_type=row_in.flow_type)
             db.execute(
                 update(ForecastPlanRow)
                 .where(ForecastPlanRow.id == row_id)
-                .values(
-                    sort_order=row_in.sort_order,
-                    **(
-                        dict(list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name)
-                        if isinstance(row_in, ForecastDataRowIn)
-                        else dict(label=row_in.label, use_range=row_in.use_range, excluded_row_ids=row_in.excluded_row_ids, flow_type=row_in.flow_type)
-                    ),
-                )
+                .values(sort_order=row_in.sort_order, **extra)
             )
         else:
             if isinstance(row_in, ForecastDataRowIn):
@@ -257,8 +270,16 @@ def save_forecast_plan(
                     list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name,
                     label=None, use_range=True, excluded_row_ids=[],
                 ))
+            elif isinstance(row_in, ForecastFormulaRowIn):
+                db.add(ForecastPlanRow(
+                    id=row_id, tenant_id=tid,
+                    sort_order=row_in.sort_order, row_type="formula",
+                    list_item_id=None, list_item_name=None,
+                    label=row_in.label, formula=row_in.formula,
+                    use_range=True, excluded_row_ids=[],
+                    flow_type=row_in.flow_type,
+                ))
             else:
-                assert isinstance(row_in, ForecastSumRowIn)
                 db.add(ForecastPlanRow(
                     id=row_id, tenant_id=tid,
                     sort_order=row_in.sort_order, row_type="sum",
@@ -322,8 +343,13 @@ def save_forecast_plan(
                 amounts=row_in.amounts,
                 actuals=actuals_map_save.get(row_in.list_item_id, {}),
             ))
+        elif isinstance(row_in, ForecastFormulaRowIn):
+            out_rows.append(ForecastFormulaRowOut(
+                id=str(rid), sort_order=row_in.sort_order, row_type="formula",
+                label=row_in.label, formula=row_in.formula,
+                flow_type=row_in.flow_type,
+            ))
         else:
-            assert isinstance(row_in, ForecastSumRowIn)
             out_rows.append(ForecastSumRowOut(
                 id=str(rid), sort_order=row_in.sort_order, row_type="sum",
                 label=row_in.label, use_range=row_in.use_range,
@@ -351,7 +377,7 @@ def delete_forecast_plan(
     actor: User = Depends(get_current_user),
     tid: UUID = Depends(_get_tid),
 ) -> None:
-    _check_permission(db, actor)
+    _check_permission(db, actor, _WRITE_PERMISSION)
     row_ids = list(db.scalars(
         select(ForecastPlanRow.id).where(ForecastPlanRow.tenant_id == str(tid))
     ))

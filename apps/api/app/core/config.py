@@ -41,8 +41,14 @@ class Settings(BaseSettings):
     # Never set in production.
     skip_mfa_for_dev: bool = False
 
+    # AI financial assistant. Provider API keys are stored per-tenant (BYOK),
+    # never in env. These only bound the tool-calling loop and request timeout.
+    ai_max_tool_iterations: int = 5
+    ai_request_timeout_seconds: int = 90
+    ai_provider_retry_attempts: int = 1
+    ai_history_retention_days: int = 90
+
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

@@ -20,6 +20,15 @@ class UserRoleChange(BaseModel):
     role_id: UUID
 
 
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=12)
+
+
+class PasswordReset(BaseModel):
+    new_password: str = Field(min_length=12)
+
+
 class RoleInfo(BaseModel):
     id: UUID
     key: str

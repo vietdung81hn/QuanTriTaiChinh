@@ -21,6 +21,8 @@ from app.security.passwords import verify_password
 from app.sessions.service import SessionService
 from app.tenants.models import Tenant
 from app.users.models import User
+from app.users.schemas import PasswordChange
+from app.users.service import UserService
 
 router = APIRouter(tags=["auth"])
 
@@ -152,6 +154,16 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
     response.delete_cookie(settings.csrf_cookie_name)
     response.status_code = 204
     return response
+
+
+@router.post("/change-password", status_code=204, dependencies=[Depends(verify_csrf)])
+def change_password(
+    payload: PasswordChange,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> None:
+    UserService(db).change_password(actor, payload.current_password, payload.new_password)
+    db.commit()
 
 
 @router.get("/me", response_model=CurrentUserResponse)

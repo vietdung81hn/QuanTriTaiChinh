@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   BarChart2,
@@ -9,19 +9,33 @@ import {
   Database,
   FileText,
   HelpCircle,
+  Key,
   LineChart,
   LogOut,
   PieChart,
   Shield,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 
-import { CurrentUser, listTenants, selectTenantContext, Tenant } from "../../lib/api";
+import { changePassword, CurrentUser, listTenants, selectTenantContext, Tenant } from "../../lib/api";
 import { TenantContext } from "../../lib/TenantContext";
+import { PageContext, PageContextValue } from "../../lib/PageContext";
 import { UsersPage } from "../../pages/users/UsersPage";
+import { AIDrawer } from "../ai-assistant/AIDrawer";
 import { DatasourceSettings } from "../datasources/DatasourceSettings";
+import { LLMSettings } from "../datasources/LLMSettings";
 import { ReportNavigation } from "../reports/ReportNavigation";
 import { USER_GUIDE_ITEMS } from "../../pages/user-guide/guides";
+
+const REPORT_BY_PATH: { prefix: string; report: string }[] = [
+  { prefix: "/cashflow", report: "cashflow" },
+  { prefix: "/debt", report: "debt" },
+  { prefix: "/du-bao", report: "forecast" },
+  { prefix: "/phan-tich", report: "financial" },
+  { prefix: "/marketing", report: "marketing" },
+];
 
 type NavItem = {
   to: string;
@@ -133,6 +147,30 @@ export function AppShell({ user, onLogout, children }: Props) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.innerWidth <= 1024,
   );
+  const [aiOpen, setAiOpen] = useState(false);
+  const [pageCtx, setPageCtx] = useState<PageContextValue>(null);
+  const [charts, setCharts] = useState<Record<string, unknown>>({});
+
+  const registerChart = useCallback((key: string, data: unknown) => {
+    setCharts((prev) => ({ ...prev, [key]: data }));
+  }, []);
+
+  const unregisterChart = useCallback((key: string) => {
+    setCharts((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+  const [cauHinhTab, setCauHinhTab] = useState<"datasource" | "ai">("datasource");
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [curPass, setCurPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+
+  const changePwMutation = useMutation({
+    mutationFn: () => changePassword({ current_password: curPass, new_password: newPass }),
+    onSuccess: () => { setShowChangePw(false); setCurPass(""); setNewPass(""); },
+  });
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 1024px)");
@@ -186,6 +224,17 @@ export function AppShell({ user, onLogout, children }: Props) {
 
   const confirmedTenantName = tenants.find((t) => t.id === confirmedTenant)?.name ?? "";
   const avatarLetter = (user.full_name || user.email).charAt(0).toUpperCase();
+
+  const derivedReport = REPORT_BY_PATH.find((r) => path.startsWith(r.prefix))?.report;
+  const hasCharts = Object.keys(charts).length > 0;
+  const drawerPageCtx: PageContextValue =
+    pageCtx || derivedReport || hasCharts
+      ? {
+          ...(derivedReport ? { report: derivedReport } : {}),
+          ...(pageCtx ?? {}),
+          ...(hasCharts ? { charts } : {}),
+        }
+      : null;
 
   return (
     <div className={`shell${sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`}>
@@ -256,6 +305,44 @@ export function AppShell({ user, onLogout, children }: Props) {
             </div>
           </div>
         </div>
+        {showChangePw ? (
+          <form
+            className="sidebar-change-pw"
+            onSubmit={(e) => { e.preventDefault(); changePwMutation.mutate(); }}
+          >
+            <input
+              type="password"
+              placeholder="Mật khẩu hiện tại"
+              value={curPass}
+              onChange={(e) => setCurPass(e.target.value)}
+              disabled={changePwMutation.isPending}
+            />
+            <input
+              type="password"
+              placeholder="Mật khẩu mới (tối thiểu 12 ký tự)"
+              value={newPass}
+              onChange={(e) => setNewPass(e.target.value)}
+              minLength={12}
+              disabled={changePwMutation.isPending}
+            />
+            <div className="sidebar-change-pw-actions">
+              <button type="submit" disabled={changePwMutation.isPending || !curPass || newPass.length < 12}>
+                {changePwMutation.isPending ? "Đang lưu..." : "Lưu"}
+              </button>
+              <button type="button" onClick={() => { setShowChangePw(false); setCurPass(""); setNewPass(""); }}>
+                Hủy
+              </button>
+            </div>
+            {changePwMutation.isError && (
+              <div className="sidebar-change-pw-error">Mật khẩu hiện tại không đúng.</div>
+            )}
+          </form>
+        ) : (
+          <button className="sidebar-change-pw-btn" type="button" onClick={() => setShowChangePw(true)}>
+            <Key size={13} />
+            <span className="sidebar-nav-label">Đổi mật khẩu</span>
+          </button>
+        )}
         <button className="sidebar-logout" onClick={onLogout} title="Đăng xuất">
           <LogOut size={14} />
           <span className="sidebar-nav-label">Đăng xuất</span>
@@ -264,6 +351,7 @@ export function AppShell({ user, onLogout, children }: Props) {
 
       <main className="content">
         <TenantContext.Provider value={confirmedTenant}>
+        <PageContext.Provider value={{ context: pageCtx, setContext: setPageCtx, charts, registerChart, unregisterChart }}>
         {isUserGuide ? (
           children
         ) : (isCashflow || isDebt || isForecast || isFinancial || isMarketing) ? (
@@ -273,10 +361,28 @@ export function AppShell({ user, onLogout, children }: Props) {
             children
           )
         ) : isUsers ? (
-          <UsersPage tenantId={confirmedTenant} />
+          <UsersPage tenantId={confirmedTenant} currentUser={user} />
         ) : isCauHinh ? (
           <div style={{ padding: 24 }}>
-            <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} />
+            <div className="cau-hinh-tabs">
+              <button
+                className={`cashflow-tab-btn${cauHinhTab === "datasource" ? " active" : ""}`}
+                onClick={() => setCauHinhTab("datasource")}
+              >
+                Nguồn dữ liệu
+              </button>
+              <button
+                className={`cashflow-tab-btn${cauHinhTab === "ai" ? " active" : ""}`}
+                onClick={() => setCauHinhTab("ai")}
+              >
+                Trợ lý AI
+              </button>
+            </div>
+            {cauHinhTab === "datasource" ? (
+              <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} />
+            ) : (
+              <LLMSettings tenantId={confirmedTenant || undefined} />
+            )}
           </div>
         ) : (
           <div className="default-grid">
@@ -284,6 +390,19 @@ export function AppShell({ user, onLogout, children }: Props) {
             <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} />
           </div>
         )}
+
+        {!aiOpen && (
+          <button className="ai-fab" title="Trợ lý AI" onClick={() => setAiOpen(true)}>
+            <Sparkles size={18} />
+          </button>
+        )}
+        <AIDrawer
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          tenantId={confirmedTenant || undefined}
+          pageContext={drawerPageCtx}
+        />
+        </PageContext.Provider>
         </TenantContext.Provider>
       </main>
     </div>

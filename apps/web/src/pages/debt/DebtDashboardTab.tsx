@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { DebtDashboardKpiGrid } from "./DebtDashboardKpiGrid";
 import { DebtHeroBanner } from "./DebtHeroBanner";
@@ -9,9 +9,6 @@ import {
   fetchDebtDashboard,
   fetchDebtByCustomer,
   fetchDebtBySupplier,
-  fetchDebtSupplemental,
-  saveDebtSupplemental,
-  type SupplementalEntry,
 } from "./api";
 
 type Props = {
@@ -25,65 +22,8 @@ type Props = {
   tenantId?: string;
 };
 
-type SupplMap = Record<string, { thang_tt: string; nguyen_te: string; so_tien_nt: string; so_tien_tt: string }>;
-
-function computeTargetPeriod(year: number, month?: number, dateTo?: string): string | null {
-  if (month !== undefined) {
-    const nextM = month === 12 ? 1 : month + 1;
-    const nextY = month === 12 ? year + 1 : year;
-    return `${nextY}-${String(nextM).padStart(2, "0")}`;
-  }
-  if (dateTo) {
-    const d = new Date(dateTo);
-    const m = d.getMonth() + 1;
-    const y = d.getFullYear();
-    const nextM = m === 12 ? 1 : m + 1;
-    const nextY = m === 12 ? y + 1 : y;
-    return `${nextY}-${String(nextM).padStart(2, "0")}`;
-  }
-  return null;
-}
-
-function periodToDisplay(period: string): string {
-  const [yyyy, mm] = period.split("-");
-  return `${mm}/${yyyy}`;
-}
-
-function buildSupplMap(
-  entries: SupplementalEntry[],
-  prefix: "by_customer" | "by_supplier",
-  year: number,
-  targetPeriod: string | null,
-): SupplMap {
-  const relevant = entries.filter(e => e.row_key.startsWith(`${prefix}|`));
-  const result: SupplMap = {};
-
-  if (targetPeriod) {
-    for (const e of relevant) {
-      if (e.period === targetPeriod) {
-        const id = e.row_key.slice(prefix.length + 1);
-        result[id] = { thang_tt: periodToDisplay(e.period), nguyen_te: e.data.nguyen_te ?? "", so_tien_nt: e.data.so_tien_nt ?? "", so_tien_tt: e.data.so_tien_tt ?? "" };
-      }
-    }
-  } else {
-    const yearStr = `${year}-`;
-    const latest: Record<string, SupplementalEntry> = {};
-    for (const e of relevant) {
-      if (!e.period.startsWith(yearStr)) continue;
-      const id = e.row_key.slice(prefix.length + 1);
-      if (!latest[id] || e.updated_at > latest[id].updated_at) latest[id] = e;
-    }
-    for (const [id, e] of Object.entries(latest)) {
-      result[id] = { thang_tt: periodToDisplay(e.period), nguyen_te: e.data.nguyen_te ?? "", so_tien_nt: e.data.so_tien_nt ?? "", so_tien_tt: e.data.so_tien_tt ?? "" };
-    }
-  }
-
-  return result;
-}
 
 export function DebtDashboardTab({ year, month, dateFrom, dateTo, q, debtType, status, tenantId }: Props) {
-  const queryClient = useQueryClient();
-  const targetPeriod = computeTargetPeriod(year, month, dateTo);
 
   const showReceivable = !debtType || debtType === "all" || debtType === "receivable";
   const showPayable    = !debtType || debtType === "all" || debtType === "payable";
@@ -119,30 +59,6 @@ export function DebtDashboardTab({ year, month, dateFrom, dateTo, q, debtType, s
     queryKey: ["debt-by-supplier", year, month, dateFrom, dateTo, tenantId],
     queryFn: () => fetchDebtBySupplier(year, month, dateFrom, dateTo, tenantId),
   });
-
-  const supplQuery = useQuery({
-    queryKey: ["debt-supplemental", year, targetPeriod, tenantId],
-    queryFn: () => fetchDebtSupplemental("debt_report", targetPeriod ?? undefined, tenantId),
-  });
-
-  const customerSupplMap = buildSupplMap(supplQuery.data ?? [], "by_customer", year, targetPeriod);
-  const supplierSupplMap = buildSupplMap(supplQuery.data ?? [], "by_supplier", year, targetPeriod);
-
-  async function handleSave(
-    prefix: "by_customer" | "by_supplier",
-    accountObjectId: string,
-    soTienTt: string,
-    nguyenTe: string,
-    soTienNt: string,
-  ) {
-    if (!targetPeriod) return;
-    await saveDebtSupplemental(
-      "debt_report",
-      { scope: "row", period: targetPeriod, row_key: `${prefix}|${accountObjectId}`, data: { so_tien_tt: soTienTt, nguyen_te: nguyenTe, so_tien_nt: soTienNt } },
-      tenantId,
-    );
-    queryClient.invalidateQueries({ queryKey: ["debt-supplemental"] });
-  }
 
   return (
     <div className="tab-content">
@@ -199,9 +115,6 @@ export function DebtDashboardTab({ year, month, dateFrom, dateTo, q, debtType, s
             data={applyFilters(byCustomerQuery.data)}
             loading={byCustomerQuery.isLoading}
             year={year}
-            targetPeriod={targetPeriod}
-            supplMap={customerSupplMap}
-            onSave={(id, soTienTt, nguyenTe, soTienNt) => handleSave("by_customer", id, soTienTt, nguyenTe, soTienNt)}
           />
         </div>
       )}
@@ -212,9 +125,6 @@ export function DebtDashboardTab({ year, month, dateFrom, dateTo, q, debtType, s
             data={applyFilters(bySupplierQuery.data)}
             loading={bySupplierQuery.isLoading}
             year={year}
-            targetPeriod={targetPeriod}
-            supplMap={supplierSupplMap}
-            onSave={(id, soTienTt, nguyenTe, soTienNt) => handleSave("by_supplier", id, soTienTt, nguyenTe, soTienNt)}
           />
         </div>
       )}

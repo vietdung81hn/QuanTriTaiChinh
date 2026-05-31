@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,7 @@ class ForecastPlanRow(UuidPkMixin, TimestampMixin, Base):
     use_range: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     excluded_row_ids: Mapped[list] = mapped_column(ARRAY(UUID(as_uuid=True)), nullable=False, default=list)
     flow_type: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    formula: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ForecastPlanAmount(UuidPkMixin, Base):
