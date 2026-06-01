@@ -29,7 +29,7 @@ export function fetchPlan(planId: string, tenantId?: string) {
 
 type RowPayload =
   | { id?: string; row_type: "header"; sort_order: number; name: string; row_format?: RowFormat; flow_type?: FlowType | null }
-  | { id?: string; row_type: "data"; sort_order: number; name: string; account_config: AccountConfigItem[]; plan: Record<number, number>; row_format?: RowFormat; flow_type?: FlowType | null; cost_type?: CostType | null }
+  | { id?: string; row_type: "data"; sort_order: number; name: string; account_config: AccountConfigItem[]; plan: Record<number, number>; plan_formulas: Record<number, string>; row_format?: RowFormat; flow_type?: FlowType | null; cost_type?: CostType | null }
   | { id?: string; row_type: "formula"; sort_order: number; name: string; formula: string; row_format?: RowFormat; flow_type?: FlowType | null };
 
 export type SavePlanPayload = {

@@ -34,8 +34,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
+    // Surface FastAPI validation errors (detail array) in addition to app errors
+    const detail = Array.isArray(payload?.detail)
+      ? payload.detail.map((d: any) => `[${(d.loc ?? []).join(".")}] ${d.msg}`).join(" | ")
+      : undefined;
     throw new ApiError(
-      payload?.error?.message ?? `Request failed with ${response.status}`,
+      payload?.error?.message ?? detail ?? `Request failed with ${response.status}`,
       response.status,
       payload?.error?.code
     );

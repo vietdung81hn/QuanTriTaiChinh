@@ -10,8 +10,9 @@ export type ForecastDataRowOut = {
   row_type: "data";
   list_item_id: string;
   list_item_name: string;
-  amounts: Record<number, string>; // period_key (YYYYMM) → planned
+  amounts: Record<number, string>; // period_key (YYYYMM) → planned (cached value)
   actuals: Record<number, string>; // period_key (YYYYMM) → actual
+  formulas?: Record<number, string>; // period_key → Excel formula "=…" for KH cells
 };
 
 export type ForecastSumRowOut = {
@@ -33,7 +34,16 @@ export type ForecastFormulaRowOut = {
   flow_type: "thu" | "chi" | null;
 };
 
-export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut;
+export type ForecastCustomRowOut = {
+  id: string;
+  sort_order: number;
+  row_type: "custom";
+  label: string;
+  amounts: Record<number, string>;
+  formulas?: Record<number, string>;
+};
+
+export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut | ForecastCustomRowOut;
 
 export type ForecastPlanOut = {
   start_year: number;
@@ -50,8 +60,9 @@ export type DataRow = {
   sortOrder: number;
   listItemId: string;
   listItemName: string;
-  amounts: Record<number, number>; // period_key (YYYYMM) → planned
+  amounts: Record<number, number>; // period_key (YYYYMM) → planned (cached value)
   actuals: Record<number, number>; // period_key (YYYYMM) → actual
+  formulas: Record<number, string>; // period_key → Excel formula "=…" for KH cells
 };
 
 export type SumRow = {
@@ -73,4 +84,13 @@ export type FormulaRow = {
   flowType: "thu" | "chi" | null;
 };
 
-export type ForecastRow = DataRow | SumRow | FormulaRow;
+export type CustomRow = {
+  id: string;
+  rowType: "custom";
+  sortOrder: number;
+  label: string;
+  amounts: Record<number, number>;
+  formulas: Record<number, string>;
+};
+
+export type ForecastRow = DataRow | SumRow | FormulaRow | CustomRow;

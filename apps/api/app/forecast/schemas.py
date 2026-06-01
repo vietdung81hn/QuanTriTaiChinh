@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 
 class ListItemInfo(BaseModel):
@@ -18,8 +18,9 @@ class ForecastDataRowOut(BaseModel):
     row_type: Literal["data"]
     list_item_id: str
     list_item_name: str
-    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned
+    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned (cached value)
     actuals: dict[int, Decimal]   # period_key (YYYYMM) → actual
+    formulas: dict[int, str] = {}  # period_key → Excel formula "=…" for KH cells
 
 
 class ForecastSumRowOut(BaseModel):
@@ -41,7 +42,19 @@ class ForecastFormulaRowOut(BaseModel):
     flow_type: str | None = None
 
 
-ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut
+class ForecastCustomRowOut(BaseModel):
+    id: str
+    sort_order: int
+    row_type: Literal["custom"]
+    label: str
+    amounts: dict[int, Decimal] = {}
+    formulas: dict[int, str] = {}
+
+
+ForecastRowOut = Annotated[
+    ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut | ForecastCustomRowOut,
+    Field(discriminator="row_type"),
+]
 
 
 class ForecastPlanOut(BaseModel):
@@ -60,7 +73,8 @@ class ForecastDataRowIn(BaseModel):
     sort_order: int
     list_item_id: str
     list_item_name: str
-    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned_amount
+    amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned_amount (cached value)
+    formulas: dict[int, str] = {}  # period_key → Excel formula "=…" for KH cells
 
 
 class ForecastSumRowIn(BaseModel):
@@ -82,7 +96,19 @@ class ForecastFormulaRowIn(BaseModel):
     flow_type: str | None = None
 
 
-ForecastRowIn = ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn
+class ForecastCustomRowIn(BaseModel):
+    id: str | None = None
+    row_type: Literal["custom"]
+    sort_order: int
+    label: str
+    amounts: dict[int, Decimal] = {}
+    formulas: dict[int, str] = {}
+
+
+ForecastRowIn = Annotated[
+    ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn | ForecastCustomRowIn,
+    Field(discriminator="row_type"),
+]
 
 
 class ForecastPlanSaveRequest(BaseModel):

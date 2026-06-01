@@ -40,6 +40,7 @@ export type FinancialDataRowOut = {
   account_config: AccountConfigItem[];
   plan: Record<string, string>;
   actual: Record<string, string>;
+  plan_formulas?: Record<string, string>;
   row_format?: RowFormat | null;
   flow_type?: FlowType | null;
   cost_type?: CostType | null;
@@ -97,6 +98,7 @@ export type DataRow = {
   accountConfig: AccountConfigItem[];
   plan: Record<number, number>;
   actual: Record<number, number>;
+  planFormulas: Record<number, string>;
   format?: RowFormat;
   flowType?: FlowType | null;
   costType?: CostType | null;

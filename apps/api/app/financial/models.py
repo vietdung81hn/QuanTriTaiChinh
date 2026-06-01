@@ -42,6 +42,7 @@ class FinancialPlanRow(UuidPkMixin, TimestampMixin, Base):
     m10: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     m11: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
     m12: Mapped[Decimal | None] = mapped_column(Numeric(20, 2), nullable=True)
+    plan_formulas: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     def plan_by_month(self) -> dict[int, Decimal]:
         return {

@@ -19,6 +19,8 @@ from app.db.session import get_db
 from app.forecast import datasets
 from app.forecast.models import ForecastPlanAmount, ForecastPlanRow
 from app.forecast.schemas import (
+    ForecastCustomRowIn,
+    ForecastCustomRowOut,
     ForecastDataRowIn,
     ForecastDataRowOut,
     ForecastFormulaRowIn,
@@ -146,6 +148,7 @@ def get_forecast_plan(
 
     row_ids = [r.id for r in rows]
     amounts_map: dict[str, dict[int, Decimal]] = {str(r.id): {} for r in rows}
+    formulas_map: dict[str, dict[int, str]] = {str(r.id): {} for r in rows}
     if row_ids:
         amount_rows = list(
             db.scalars(
@@ -165,6 +168,8 @@ def get_forecast_plan(
         for a in amount_rows:
             period_key = a.year * 100 + a.month
             amounts_map[str(a.row_id)][period_key] = a.planned_amount
+            if a.formula:
+                formulas_map[str(a.row_id)][period_key] = a.formula
 
     list_item_ids = [str(r.list_item_id) for r in rows if r.row_type == "data" and r.list_item_id]
     actuals_map: dict[str, dict[int, Decimal]] = {}
@@ -192,6 +197,7 @@ def get_forecast_plan(
                     list_item_name=r.list_item_name or "",
                     amounts=amounts_map.get(rid, {}),
                     actuals=actuals_map.get(r.list_item_id or "", {}),
+                    formulas=formulas_map.get(rid, {}),
                 )
             )
         elif r.row_type == "formula":
@@ -203,6 +209,17 @@ def get_forecast_plan(
                     label=r.label or "",
                     formula=r.formula or "",
                     flow_type=r.flow_type,
+                )
+            )
+        elif r.row_type == "custom":
+            out_rows.append(
+                ForecastCustomRowOut(
+                    id=rid,
+                    sort_order=r.sort_order,
+                    row_type="custom",
+                    label=r.label or "",
+                    amounts=amounts_map.get(rid, {}),
+                    formulas=formulas_map.get(rid, {}),
                 )
             )
         else:
@@ -247,7 +264,7 @@ def save_forecast_plan(
         db.delete(existing[eid])
 
     # Upsert rows
-    saved_rows: list[tuple[UUID, ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn]] = []
+    saved_rows: list[tuple[UUID, ForecastDataRowIn | ForecastSumRowIn | ForecastFormulaRowIn | ForecastCustomRowIn]] = []
     for row_in in body.rows:
         row_id = UUID(row_in.id) if row_in.id else UUID(int=0)  # id is always set by frontend
         if row_id in existing:
@@ -255,6 +272,8 @@ def save_forecast_plan(
                 extra = dict(list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name)
             elif isinstance(row_in, ForecastFormulaRowIn):
                 extra = dict(label=row_in.label, formula=row_in.formula, flow_type=row_in.flow_type)
+            elif isinstance(row_in, ForecastCustomRowIn):
+                extra = dict(label=row_in.label)
             else:
                 extra = dict(label=row_in.label, use_range=row_in.use_range, excluded_row_ids=row_in.excluded_row_ids, flow_type=row_in.flow_type)
             db.execute(
@@ -279,6 +298,14 @@ def save_forecast_plan(
                     use_range=True, excluded_row_ids=[],
                     flow_type=row_in.flow_type,
                 ))
+            elif isinstance(row_in, ForecastCustomRowIn):
+                db.add(ForecastPlanRow(
+                    id=row_id, tenant_id=tid,
+                    sort_order=row_in.sort_order, row_type="custom",
+                    list_item_id=None, list_item_name=None,
+                    label=row_in.label,
+                    use_range=True, excluded_row_ids=[],
+                ))
             else:
                 db.add(ForecastPlanRow(
                     id=row_id, tenant_id=tid,
@@ -293,7 +320,7 @@ def save_forecast_plan(
     db.flush()
 
     # Replace amounts for the selected range only (amounts outside range are untouched)
-    data_row_ids = [rid for rid, row_in in saved_rows if isinstance(row_in, ForecastDataRowIn)]
+    data_row_ids = [rid for rid, row_in in saved_rows if isinstance(row_in, (ForecastDataRowIn, ForecastCustomRowIn))]
     if data_row_ids:
         db.execute(
             delete(ForecastPlanAmount).where(
@@ -309,20 +336,21 @@ def save_forecast_plan(
             )
         )
         for rid, row_in in saved_rows:
-            if isinstance(row_in, ForecastDataRowIn):
+            if isinstance(row_in, (ForecastDataRowIn, ForecastCustomRowIn)):
                 for period_key, amount in row_in.amounts.items():
                     db.add(ForecastPlanAmount(
                         row_id=rid,
                         year=period_key // 100,
                         month=period_key % 100,
                         planned_amount=amount,
+                        formula=row_in.formulas.get(period_key),
                     ))
 
     actuals_map_save: dict[str, dict[int, Decimal]] = {}
     data_list_item_ids = [
         row_in.list_item_id
         for _, row_in in saved_rows
-        if isinstance(row_in, ForecastDataRowIn) and row_in.list_item_id
+        if isinstance(row_in, ForecastDataRowIn) and row_in.list_item_id  # not custom rows
     ]
     if data_list_item_ids:
         with _get_conn(db, tid) as conn:
@@ -342,12 +370,18 @@ def save_forecast_plan(
                 list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name,
                 amounts=row_in.amounts,
                 actuals=actuals_map_save.get(row_in.list_item_id, {}),
+                formulas=row_in.formulas,
             ))
         elif isinstance(row_in, ForecastFormulaRowIn):
             out_rows.append(ForecastFormulaRowOut(
                 id=str(rid), sort_order=row_in.sort_order, row_type="formula",
                 label=row_in.label, formula=row_in.formula,
                 flow_type=row_in.flow_type,
+            ))
+        elif isinstance(row_in, ForecastCustomRowIn):
+            out_rows.append(ForecastCustomRowOut(
+                id=str(rid), sort_order=row_in.sort_order, row_type="custom",
+                label=row_in.label, amounts=row_in.amounts, formulas=row_in.formulas,
             ))
         else:
             out_rows.append(ForecastSumRowOut(

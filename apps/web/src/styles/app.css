@@ -1998,6 +1998,8 @@ select {
 
 .forecast-table-wrap {
   overflow-x: auto;
+  overflow-y: auto;
+  max-height: calc(100vh - 200px);
   border: 1px solid #dde3ea;
   border-radius: 8px;
 }
@@ -2033,6 +2035,32 @@ select {
 
 .forecast-table th.forecast-col-label {
   background: #f7f9fb;
+}
+
+/* ── Sticky header rows (freeze panes) ────────────────────── */
+/* Row 1: month names  (~28px tall) */
+.forecast-table thead tr:nth-child(1) th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+/* Row 2: KH/TT/CL/%  (~26px tall) */
+.forecast-table thead tr:nth-child(2) th {
+  position: sticky;
+  top: 28px;
+  z-index: 3;
+}
+/* Row 3: column letters (~24px tall) */
+.forecast-table thead tr:nth-child(3) th {
+  position: sticky;
+  top: 54px;
+  z-index: 3;
+}
+/* Corner cells: sticky both horizontally AND vertically */
+.forecast-table thead th.forecast-col-gutter,
+.forecast-table thead th.forecast-col-label,
+.forecast-table thead th.forecast-col-action {
+  z-index: 4;
 }
 
 .forecast-col-month {
@@ -2101,6 +2129,37 @@ select {
 .forecast-amount-input:focus {
   background: #eff6ff;
   border-radius: 4px;
+}
+
+/* Excel-style row-number gutter + column-letter header */
+.forecast-col-gutter {
+  width: 28px;
+  min-width: 28px;
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+  background: #f8fafc;
+  user-select: none;
+}
+
+.forecast-col-letter {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: #f8fafc;
+  user-select: none;
+}
+
+/* A KH cell holding a formula, and formula error states */
+.forecast-cell-has-formula {
+  color: #0f766e;
+  font-style: italic;
+}
+
+.forecast-cell-error {
+  color: #dc2626;
+  font-weight: 600;
 }
 
 .forecast-label-input {
@@ -2599,6 +2658,7 @@ select {
 .pl-table-wrap {
   flex: 1;
   overflow: auto;
+  max-height: calc(100vh - 180px);
 }
 
 .pl-table {
@@ -2636,6 +2696,29 @@ select {
 
 .pl-th--month { color: #3730a3; background: #eef2ff; }
 .pl-th--sub   { font-size: 10px; color: #9aadb9; }
+
+/* Sticky freeze — row 2 and row 3 offset below row 1 (~28px) and row 2 (~26px) */
+.pl-table thead tr:nth-child(2) .pl-th { top: 28px; }
+.pl-table thead tr:nth-child(3) .pl-th { top: 54px; }
+
+/* Gutter column (row numbers) */
+.pl-gutter {
+  width: 28px;
+  min-width: 28px;
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+  background: #f8fafc;
+  border: 1px solid #e4edf4;
+  padding: 4px 2px;
+  user-select: none;
+}
+/* Thead gutter rowSpan=3 → sits at top: 0, same z as corner cells */
+.pl-table thead .pl-gutter {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
 .pl-th--kh    { min-width: 72px; color: #344654; }
 .pl-th--tt    { min-width: 72px; color: #126c57; }
 .pl-th--cl    { min-width: 72px; }

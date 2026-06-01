@@ -31,3 +31,5 @@ class ForecastPlanAmount(UuidPkMixin, Base):
     year: Mapped[int] = mapped_column(Integer, nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     planned_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
+    # Excel-style formula (e.g. "=A1-A2"); when set, planned_amount is the cached value.
+    formula: Mapped[str | None] = mapped_column(Text, nullable=True)

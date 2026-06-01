@@ -5,7 +5,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { DataRow, ForecastPlanOut, ForecastRow, FormulaRow, ListItemInfo, SumRow } from "../../types/forecast";
+import type { CustomRow, DataRow, ForecastPlanOut, ForecastRow, FormulaRow, ListItemInfo, SumRow } from "../../types/forecast";
 import {
   deleteForecastPlan,
   fetchForecastPlan,
@@ -13,6 +13,16 @@ import {
   saveForecastPlan,
 } from "./api";
 import { ListItemDropdown } from "./ListItemDropdown";
+import {
+  FormulaError,
+  type FormulaErrorCode,
+  colToLetter,
+  evaluateFormula,
+  isFormula,
+} from "./formula";
+
+/** Result of evaluating one grid cell: a value, or an Excel-style error code. */
+type CellResult = { value: number | null; error: string | null };
 
 function fmt(n: number): string {
   if (!n) return "";
@@ -49,25 +59,6 @@ function fmtPct(tt: number, kh: number): string {
   if (kh === 0) return "";
   const pct = (tt - kh) / kh * 100;
   return (pct >= 0 ? "+" : "") + pct.toFixed(1) + "%";
-}
-
-export function computeSumAmounts(
-  rows: ForecastRow[],
-  sumRow: SumRow,
-  periodKey: number,
-): { kh: number; tt: number } {
-  const sumIdx = rows.findIndex((r) => r.id === sumRow.id);
-  let prevSumIdx = -1;
-  for (let i = sumIdx - 1; i >= 0; i--) {
-    if (rows[i].rowType === "sum") { prevSumIdx = i; break; }
-  }
-  const rangeRows = rows
-    .slice(prevSumIdx + 1, sumIdx)
-    .filter((r): r is DataRow => r.rowType === "data")
-    .filter((r) => !sumRow.excludedRowIds.includes(r.id));
-  const kh = rangeRows.reduce((s, r) => s + (r.amounts[periodKey] ?? 0), 0);
-  const tt = rangeRows.reduce((s, r) => s + (r.actuals[periodKey] ?? 0), 0);
-  return { kh, tt };
 }
 
 function tokenize(s: string): string[] {
@@ -122,28 +113,124 @@ function evalFormulaStr(formula: string, values: Record<string, number>): number
   return evalTokens(tokenize(substituted));
 }
 
-export function computeFormulaAmounts(
-  rows: ForecastRow[],
-  formulaRow: FormulaRow,
-  periodKey: number,
-): { kh: number; tt: number } {
-  const khMap: Record<string, number> = {};
-  const ttMap: Record<string, number> = {};
-  for (const r of rows) {
-    if (r.id === formulaRow.id) continue;
-    if (r.rowType === "data") {
-      khMap[r.listItemName] = r.amounts[periodKey] ?? 0;
-      ttMap[r.listItemName] = r.actuals[periodKey] ?? 0;
-    } else if (r.rowType === "sum") {
-      const { kh, tt } = computeSumAmounts(rows, r, periodKey);
-      khMap[r.label] = kh;
-      ttMap[r.label] = tt;
-    }
+type Evaluator = {
+  /** Evaluate one grid cell. col = periodIndex*2 + (0=KH, 1=TT); row = index in `rows`. */
+  evalCell: (col: number, row: number) => CellResult;
+  sumAt: (sumRow: SumRow, pk: number) => { kh: number; tt: number };
+  formulaAt: (formulaRow: FormulaRow, pk: number) => { kh: number; tt: number };
+};
+
+/**
+ * Build a per-render evaluator over the whole grid. Data-row KH cells may carry an
+ * Excel formula (`=A1-A2`); everything resolves through `evalCell` so sum rows and
+ * legacy `{name}` formula rows see formula-computed values. Memoized with a `visiting`
+ * set so circular references resolve to `#CYCLE` instead of looping forever.
+ */
+function buildEvaluator(rows: ForecastRow[], periods: Period[]): Evaluator {
+  const periodIndex = new Map<number, number>();
+  periods.forEach((p, i) => periodIndex.set(p.year * 100 + p.month, i));
+  const cache = new Map<string, CellResult>();
+  const visiting = new Set<string>();
+
+  function dataKh(rowIdx: number, pk: number): number {
+    const pi = periodIndex.get(pk);
+    if (pi === undefined) return 0;
+    return evalCell(pi * 2, rowIdx).value ?? 0;
   }
-  return {
-    kh: evalFormulaStr(formulaRow.formula, khMap),
-    tt: evalFormulaStr(formulaRow.formula, ttMap),
-  };
+
+  function sumAt(sumRow: SumRow, pk: number): { kh: number; tt: number } {
+    const sumIdx = rows.findIndex((r) => r.id === sumRow.id);
+    let prevSumIdx = -1;
+    for (let i = sumIdx - 1; i >= 0; i--) {
+      if (rows[i].rowType === "sum") { prevSumIdx = i; break; }
+    }
+    let kh = 0, tt = 0;
+    for (let i = prevSumIdx + 1; i < sumIdx; i++) {
+      const r = rows[i];
+      if (r.rowType !== "data" && r.rowType !== "custom") continue;
+      if (sumRow.excludedRowIds.includes(r.id)) continue;
+      kh += dataKh(i, pk);
+      tt += r.rowType === "data" ? (r.actuals[pk] ?? 0) : 0;
+    }
+    return { kh, tt };
+  }
+
+  function formulaAt(formulaRow: FormulaRow, pk: number): { kh: number; tt: number } {
+    const khMap: Record<string, number> = {};
+    const ttMap: Record<string, number> = {};
+    rows.forEach((r, i) => {
+      if (r.id === formulaRow.id) return;
+      if (r.rowType === "data") {
+        khMap[r.listItemName] = dataKh(i, pk);
+        ttMap[r.listItemName] = r.actuals[pk] ?? 0;
+      } else if (r.rowType === "custom") {
+        khMap[r.label] = dataKh(i, pk);
+        ttMap[r.label] = 0;
+      } else if (r.rowType === "sum") {
+        const s = sumAt(r, pk);
+        khMap[r.label] = s.kh;
+        ttMap[r.label] = s.tt;
+      }
+    });
+    return {
+      kh: evalFormulaStr(formulaRow.formula, khMap),
+      tt: evalFormulaStr(formulaRow.formula, ttMap),
+    };
+  }
+
+  function resolve(col: number, row: number): number | null {
+    const res = evalCell(col, row);
+    if (res.error) throw new FormulaError(res.error as FormulaErrorCode);
+    return res.value;
+  }
+
+  function rawCompute(col: number, row: number): CellResult {
+    const p = col >> 1;
+    const sub = col & 1;
+    if (col < 0 || row < 0 || row >= rows.length || p >= periods.length) {
+      throw new FormulaError("#REF");
+    }
+    const pk = periods[p].year * 100 + periods[p].month;
+    const r = rows[row];
+    if (r.rowType === "data") {
+      if (sub === 1) return { value: r.actuals[pk] ?? null, error: null };
+      const f = r.formulas[pk];
+      if (isFormula(f)) return { value: evaluateFormula(f, resolve), error: null };
+      return { value: pk in r.amounts ? r.amounts[pk] : null, error: null };
+    }
+    if (r.rowType === "custom") {
+      if (sub === 1) return { value: null, error: null };
+      const f = r.formulas[pk];
+      if (isFormula(f)) return { value: evaluateFormula(f, resolve), error: null };
+      return { value: pk in r.amounts ? r.amounts[pk] : null, error: null };
+    }
+    if (r.rowType === "sum") {
+      const s = sumAt(r, pk);
+      return { value: sub === 1 ? s.tt : s.kh, error: null };
+    }
+    const fa = formulaAt(r, pk);
+    return { value: sub === 1 ? fa.tt : fa.kh, error: null };
+  }
+
+  function evalCell(col: number, row: number): CellResult {
+    const key = `${col},${row}`;
+    const cached = cache.get(key);
+    if (cached) return cached;
+    if (visiting.has(key)) return { value: null, error: "#CYCLE" };
+    visiting.add(key);
+    let result: CellResult;
+    try {
+      result = rawCompute(col, row);
+    } catch (e) {
+      result = { value: null, error: e instanceof FormulaError ? e.code : "#ERROR" };
+    } finally {
+      visiting.delete(key);
+    }
+    cache.set(key, result);
+    return result;
+  }
+
+  return { evalCell, sumAt, formulaAt };
 }
 
 export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
@@ -153,6 +240,8 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
       for (const [k, v] of Object.entries(r.amounts ?? {})) amounts[Number(k)] = parseFloat(String(v)) || 0;
       const actuals: Record<number, number> = {};
       for (const [k, v] of Object.entries(r.actuals ?? {})) actuals[Number(k)] = parseFloat(String(v)) || 0;
+      const formulas: Record<number, string> = {};
+      for (const [k, v] of Object.entries(r.formulas ?? {})) formulas[Number(k)] = String(v);
       return {
         id: r.id,
         rowType: "data" as const,
@@ -161,6 +250,7 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         listItemName: r.list_item_name,
         amounts,
         actuals,
+        formulas,
       } satisfies DataRow;
     } else if (r.row_type === "formula") {
       return {
@@ -171,6 +261,19 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         formula: r.formula,
         flowType: r.flow_type ?? null,
       } satisfies FormulaRow;
+    } else if (r.row_type === "custom") {
+      const amounts: Record<number, number> = {};
+      for (const [k, v] of Object.entries(r.amounts ?? {})) amounts[Number(k)] = parseFloat(String(v)) || 0;
+      const formulas: Record<number, string> = {};
+      for (const [k, v] of Object.entries(r.formulas ?? {})) formulas[Number(k)] = String(v);
+      return {
+        id: r.id,
+        rowType: "custom" as const,
+        sortOrder: r.sort_order,
+        label: r.label,
+        amounts,
+        formulas,
+      } satisfies CustomRow;
     } else {
       return {
         id: r.id,
@@ -246,6 +349,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         listItemName: "",
         amounts: {},
         actuals: {},
+        formulas: {},
       } satisfies DataRow,
     ]);
   }
@@ -279,6 +383,26 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
     ]);
   }
 
+  function addCustomRow() {
+    setRows((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        rowType: "custom",
+        sortOrder: prev.length,
+        label: "Dòng tùy chỉnh",
+        amounts: {},
+        formulas: {},
+      } satisfies CustomRow,
+    ]);
+  }
+
+  function updateCustomRow(id: string, patch: Partial<CustomRow>) {
+    setRows((prev) =>
+      prev.map((r) => (r.id === id && r.rowType === "custom" ? { ...r, ...patch } : r)),
+    );
+  }
+
   function updateFormulaRow(id: string, patch: Partial<FormulaRow>) {
     setRows((prev) =>
       prev.map((r) => (r.id === id && r.rowType === "formula" ? { ...r, ...patch } : r)),
@@ -310,11 +434,21 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
     );
   }
 
-  function setAmount(rowId: string, periodKey: number, value: string) {
+  /** Commit a KH cell edit: a leading `=` stores an Excel formula, otherwise a number. */
+  function setCell(rowId: string, periodKey: number, text: string) {
     setRows((prev) =>
       prev.map((r) => {
-        if (r.id !== rowId || r.rowType !== "data") return r;
-        return { ...r, amounts: { ...r.amounts, [periodKey]: parseMoney(value) } };
+        if (r.id !== rowId || (r.rowType !== "data" && r.rowType !== "custom")) return r;
+        const amounts = { ...r.amounts };
+        const formulas = { ...r.formulas };
+        const t = text.trim();
+        if (isFormula(t)) {
+          formulas[periodKey] = t;
+        } else {
+          delete formulas[periodKey];
+          amounts[periodKey] = parseMoney(text);
+        }
+        return { ...r, amounts, formulas };
       }),
     );
   }
@@ -323,6 +457,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
     setSaving(true);
     setError(null);
     try {
+      const evaluator = buildEvaluator(rows, periods);
       const payload = {
         start_year: startYear,
         start_month: startMonth,
@@ -330,13 +465,27 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         end_month: endMonth,
         rows: rows.map((r, i) => {
           if (r.rowType === "data") {
+            // Cache the computed value of each formula cell so other consumers read a number.
+            const amounts: Record<number, number> = {};
+            const formulas: Record<number, string> = {};
+            periods.forEach(({ year, month }, pi) => {
+              const pk = year * 100 + month;
+              const f = r.formulas[pk];
+              if (isFormula(f)) {
+                formulas[pk] = f;
+                amounts[pk] = evaluator.evalCell(pi * 2, i).value ?? 0;
+              } else if (r.amounts[pk]) {
+                amounts[pk] = r.amounts[pk];
+              }
+            });
             return {
               id: r.id,
               row_type: "data" as const,
               sort_order: i,
               list_item_id: r.listItemId,
               list_item_name: r.listItemName,
-              amounts: r.amounts,
+              amounts,
+              formulas,
             };
           } else if (r.rowType === "formula") {
             return {
@@ -346,6 +495,27 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               label: r.label,
               formula: r.formula,
               flow_type: r.flowType,
+            };
+          } else if (r.rowType === "custom") {
+            const amounts: Record<number, number> = {};
+            const formulas: Record<number, string> = {};
+            periods.forEach(({ year, month }, pi) => {
+              const pk = year * 100 + month;
+              const f = r.formulas[pk];
+              if (isFormula(f)) {
+                formulas[pk] = f;
+                amounts[pk] = evaluator.evalCell(pi * 2, i).value ?? 0;
+              } else if (r.amounts[pk]) {
+                amounts[pk] = r.amounts[pk];
+              }
+            });
+            return {
+              id: r.id,
+              row_type: "custom" as const,
+              sort_order: i,
+              label: r.label,
+              amounts,
+              formulas,
             };
           } else {
             return {
@@ -387,6 +557,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
   if (planQuery.isLoading) return <div className="loading">Đang tải...</div>;
   if (planQuery.isError) return <div className="error-msg">Lỗi tải dữ liệu: {String((planQuery.error as any)?.message)}</div>;
 
+  const evaluator = buildEvaluator(rows, periods);
+
   return (
     <div className="forecast-plan">
       {listItemsQuery.isError && (
@@ -424,6 +596,12 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               >
                 ƒ&nbsp; Công thức (+-×÷)
               </button>
+              <button
+                className="fc-add-menu-item"
+                onClick={() => { addCustomRow(); setAddSumMenuOpen(false); }}
+              >
+                ✎&nbsp; Dòng tùy chỉnh
+              </button>
             </div>
           )}
         </div>
@@ -448,13 +626,14 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         <table className="forecast-table">
           <thead>
             <tr>
-              <th className="forecast-col-label" rowSpan={2}>Danh mục</th>
+              <th className="forecast-col-gutter" rowSpan={3}>#</th>
+              <th className="forecast-col-label" rowSpan={3}>Danh mục</th>
               {periods.map(({ year, month }) => (
                 <th key={year * 100 + month} colSpan={4} className="forecast-col-month">
                   {periodLabel(year, month)}
                 </th>
               ))}
-              <th rowSpan={2} className="forecast-col-action"></th>
+              <th rowSpan={3} className="forecast-col-action"></th>
             </tr>
             <tr>
               {periods.map(({ year, month }) => (
@@ -466,27 +645,64 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                 </Fragment>
               ))}
             </tr>
+            <tr>
+              {periods.map(({ year, month }, pi) => (
+                <Fragment key={year * 100 + month}>
+                  <th className="forecast-col-letter">{colToLetter(pi * 2)}</th>
+                  <th className="forecast-col-letter">{colToLetter(pi * 2 + 1)}</th>
+                  <th className="forecast-col-letter"></th>
+                  <th className="forecast-col-letter"></th>
+                </Fragment>
+              ))}
+            </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={2 + periods.length * 4} style={{ textAlign: "center", padding: 24, color: "#888" }}>
+                <td colSpan={3 + periods.length * 4} style={{ textAlign: "center", padding: 24, color: "#888" }}>
                   Chưa có dòng nào. Bấm "+ Thêm dòng" để bắt đầu.
                 </td>
               </tr>
             )}
-            {rows.map((row) => {
+            {rows.map((row, rowIdx) => {
               if (row.rowType === "data") {
+                const khResults = Object.fromEntries(
+                  periods.map(({ year, month }, pi) => {
+                    const pk = year * 100 + month;
+                    return [pk, evaluator.evalCell(pi * 2, rowIdx)];
+                  }),
+                ) as Record<number, CellResult>;
                 return (
                   <DataRowComp
                     key={row.id}
                     row={row}
+                    rowNumber={rowIdx + 1}
                     periods={periods}
                     listItems={listItems}
+                    khResults={khResults}
                     onChangeItem={(id, name) =>
                       updateDataRow(row.id, { listItemId: id, listItemName: name })
                     }
-                    onChangeAmount={(periodKey, val) => setAmount(row.id, periodKey, val)}
+                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, text)}
+                    onRemove={() => removeRow(row.id)}
+                  />
+                );
+              } else if (row.rowType === "custom") {
+                const khResults = Object.fromEntries(
+                  periods.map(({ year, month }, pi) => {
+                    const pk = year * 100 + month;
+                    return [pk, evaluator.evalCell(pi * 2, rowIdx)];
+                  }),
+                ) as Record<number, CellResult>;
+                return (
+                  <CustomRowComp
+                    key={row.id}
+                    row={row}
+                    rowNumber={rowIdx + 1}
+                    periods={periods}
+                    khResults={khResults}
+                    onLabelChange={(label) => updateCustomRow(row.id, { label })}
+                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, text)}
                     onRemove={() => removeRow(row.id)}
                   />
                 );
@@ -494,13 +710,14 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                 const formulaAmounts = Object.fromEntries(
                   periods.map(({ year, month }) => {
                     const pk = year * 100 + month;
-                    return [pk, computeFormulaAmounts(rows, row, pk)];
+                    return [pk, evaluator.formulaAt(row, pk)];
                   }),
                 );
                 return (
                   <FormulaRowComp
                     key={row.id}
                     row={row}
+                    rowNumber={rowIdx + 1}
                     periods={periods}
                     amounts={formulaAmounts}
                     otherRows={rows.filter((r) => r.id !== row.id && r.rowType !== "formula")}
@@ -512,16 +729,17 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                 const sums = Object.fromEntries(
                   periods.map(({ year, month }) => {
                     const pk = year * 100 + month;
-                    return [pk, computeSumAmounts(rows, row, pk)];
+                    return [pk, evaluator.sumAt(row, pk)];
                   }),
                 );
                 return (
                   <SumRowComp
                     key={row.id}
                     row={row}
+                    rowNumber={rowIdx + 1}
                     periods={periods}
                     sums={sums}
-                    dataRows={rows.filter((r): r is DataRow => r.rowType === "data")}
+                    selectableRows={rows.filter((r): r is DataRow | CustomRow => r.rowType === "data" || r.rowType === "custom")}
                     onLabelChange={(label) => updateSumRow(row.id, { label })}
                     onFlowTypeChange={(ft) => updateSumRow(row.id, { flowType: ft })}
                     onToggleExclude={(rowId) =>
@@ -547,14 +765,44 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
 
 type DataRowProps = {
   row: DataRow;
+  rowNumber: number;
   periods: Period[];
   listItems: ListItemInfo[];
+  khResults: Record<number, CellResult>;
   onChangeItem: (id: string, name: string) => void;
-  onChangeAmount: (periodKey: number, val: string) => void;
+  onCommitCell: (periodKey: number, text: string) => void;
   onRemove: () => void;
 };
 
-function DataRowComp({ row, periods, listItems, onChangeItem, onChangeAmount, onRemove }: DataRowProps) {
+/** A KH cell: shows the computed value (or error) when blurred, the editable text when focused. */
+function KhCell({ formula, amount, result, onCommit }: {
+  formula: string | undefined;
+  amount: number;
+  result: CellResult;
+  onCommit: (text: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState("");
+  const hasFormula = isFormula(formula);
+  const editText = hasFormula ? (formula as string) : amount ? fmt(amount) : "";
+  const display = result.error ? result.error : result.value ? fmt(result.value) : "";
+  const shown = focused ? draft : display;
+  return (
+    <input
+      type="text"
+      className={`forecast-amount-input${result.error ? " forecast-cell-error" : ""}${hasFormula ? " forecast-cell-has-formula" : ""}`}
+      value={shown}
+      size={Math.max(5, shown.length + 1)}
+      title={hasFormula ? (formula as string) : undefined}
+      onFocus={(e) => { setDraft(editText); setFocused(true); const t = e.currentTarget; setTimeout(() => t.select(), 0); }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => { setFocused(false); onCommit(draft); }}
+      placeholder="0"
+    />
+  );
+}
+
+function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeItem, onCommitCell, onRemove }: DataRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -562,6 +810,7 @@ function DataRowComp({ row, periods, listItems, onChangeItem, onChangeAmount, on
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
       className="forecast-data-row"
     >
+      <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
@@ -570,20 +819,18 @@ function DataRowComp({ row, periods, listItems, onChangeItem, onChangeAmount, on
       </td>
       {periods.map(({ year, month }) => {
         const pk = year * 100 + month;
-        const kh = row.amounts[pk] ?? 0;
+        const result = khResults[pk] ?? { value: null, error: null };
+        const kh = result.value ?? 0;
         const tt = row.actuals[pk] ?? 0;
         const cl = tt - kh;
         return (
           <Fragment key={pk}>
             <td className="forecast-cell-kh">
-              <input
-                type="text"
-                className="forecast-amount-input"
-                value={kh ? fmt(kh) : ""}
-                size={Math.max(5, (kh ? fmt(kh) : "").length + 1)}
-                onChange={(e) => onChangeAmount(pk, e.target.value)}
-                onFocus={(e) => e.target.select()}
-                placeholder="0"
+              <KhCell
+                formula={row.formulas[pk]}
+                amount={row.amounts[pk] ?? 0}
+                result={result}
+                onCommit={(text) => onCommitCell(pk, text)}
               />
             </td>
             <td className="forecast-cell-tt">
@@ -607,18 +854,78 @@ function DataRowComp({ row, periods, listItems, onChangeItem, onChangeAmount, on
   );
 }
 
+type CustomRowProps = {
+  row: CustomRow;
+  rowNumber: number;
+  periods: Period[];
+  khResults: Record<number, CellResult>;
+  onLabelChange: (label: string) => void;
+  onCommitCell: (periodKey: number, text: string) => void;
+  onRemove: () => void;
+};
+
+function CustomRowComp({ row, rowNumber, periods, khResults, onLabelChange, onCommitCell, onRemove }: CustomRowProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
+  return (
+    <tr
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
+      className="forecast-data-row forecast-custom-row"
+    >
+      <td className="forecast-col-gutter">{rowNumber}</td>
+      <td className="forecast-col-label">
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
+          <input
+            type="text"
+            className="forecast-label-input"
+            value={row.label}
+            onChange={(e) => onLabelChange(e.target.value)}
+            placeholder="Tên dòng"
+          />
+        </div>
+      </td>
+      {periods.map(({ year, month }) => {
+        const pk = year * 100 + month;
+        const result = khResults[pk] ?? { value: null, error: null };
+        return (
+          <Fragment key={pk}>
+            <td className="forecast-cell-kh">
+              <KhCell
+                formula={row.formulas[pk]}
+                amount={row.amounts[pk] ?? 0}
+                result={result}
+                onCommit={(text) => onCommitCell(pk, text)}
+              />
+            </td>
+            <td className="forecast-cell-tt" style={{ color: "#ccc" }}>–</td>
+            <td className="forecast-cell-cl"></td>
+            <td className="forecast-cell-pct"></td>
+          </Fragment>
+        );
+      })}
+      <td className="forecast-col-action">
+        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
+          ✕
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 type SumRowProps = {
   row: SumRow;
+  rowNumber: number;
   periods: Period[];
   sums: Record<number, { kh: number; tt: number }>;
-  dataRows: DataRow[];
+  selectableRows: (DataRow | CustomRow)[];
   onLabelChange: (label: string) => void;
   onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onToggleExclude: (rowId: string) => void;
   onRemove: () => void;
 };
 
-function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeChange, onToggleExclude, onRemove }: SumRowProps) {
+function SumRowComp({ row, rowNumber, periods, sums, selectableRows, onLabelChange, onFlowTypeChange, onToggleExclude, onRemove }: SumRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   const [showConfig, setShowConfig] = useState(false);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
@@ -665,17 +972,21 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
     ? createPortal(
         <div ref={popupRef} className="sum-config-popup" style={menuStyle}>
           <div className="sum-config-title">Bao gồm các dòng:</div>
-          {dataRows.length === 0 ? (
+          {selectableRows.length === 0 ? (
             <div style={{ color: "#888", fontSize: 12 }}>Không có dòng dữ liệu</div>
           ) : (
-            dataRows.map((dr) => (
+            selectableRows.map((dr) => (
               <label key={dr.id} className="sum-config-item">
                 <input
                   type="checkbox"
                   checked={!row.excludedRowIds.includes(dr.id)}
                   onChange={() => onToggleExclude(dr.id)}
                 />
-                <span>{dr.listItemName || dr.listItemId || "(chưa chọn)"}</span>
+                <span>
+                  {dr.rowType === "data"
+                    ? (dr.listItemName || dr.listItemId || "(chưa chọn)")
+                    : (dr.label || "(chưa đặt tên)")}
+                </span>
               </label>
             ))
           )}
@@ -690,6 +1001,7 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
       className="forecast-sum-row"
     >
+      <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
@@ -758,6 +1070,7 @@ function SumRowComp({ row, periods, sums, dataRows, onLabelChange, onFlowTypeCha
 
 type FormulaRowProps = {
   row: FormulaRow;
+  rowNumber: number;
   periods: Period[];
   amounts: Record<number, { kh: number; tt: number }>;
   otherRows: ForecastRow[];
@@ -765,7 +1078,7 @@ type FormulaRowProps = {
   onRemove: () => void;
 };
 
-function FormulaRowComp({ row, periods, amounts, otherRows, onUpdate, onRemove }: FormulaRowProps) {
+function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate, onRemove }: FormulaRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   const [showConfig, setShowConfig] = useState(false);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
@@ -889,6 +1202,7 @@ function FormulaRowComp({ row, periods, amounts, otherRows, onUpdate, onRemove }
       style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
       className="forecast-formula-row"
     >
+      <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span className="drag-handle" {...attributes} {...listeners}>⠿</span>

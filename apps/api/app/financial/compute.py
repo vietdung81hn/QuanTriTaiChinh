@@ -220,5 +220,6 @@ def compute_rows(
             "cost_type": r.cost_type,
             "plan": plan_map[rkey],
             "actual": actual_map[rkey],
+            "plan_formulas": (r.plan_formulas or {}) if r.row_type == "data" else {},
         })
     return result

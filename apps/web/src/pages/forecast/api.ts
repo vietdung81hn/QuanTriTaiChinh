@@ -36,7 +36,8 @@ export type SavePlanPayload = {
         sort_order: number;
         list_item_id: string;
         list_item_name: string;
-        amounts: Record<number, number>; // period_key (YYYYMM) → amount
+        amounts: Record<number, number>; // period_key (YYYYMM) → cached amount
+        formulas: Record<number, string>; // period_key → Excel formula "=…"
       }
     | {
         id?: string;
@@ -54,6 +55,14 @@ export type SavePlanPayload = {
         label: string;
         formula: string;
         flow_type?: string | null;
+      }
+    | {
+        id?: string;
+        row_type: "custom";
+        sort_order: number;
+        label: string;
+        amounts: Record<number, number>;
+        formulas: Record<number, string>;
       }
   >;
 };

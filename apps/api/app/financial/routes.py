@@ -119,10 +119,14 @@ def _build_row_out(computed: dict) -> FinancialRowOut:
         return FinancialHeaderRowOut(row_type="header", **base)
     if rt == "data":
         cfg = [AccountConfigItem(**c) for c in (computed["account_config"] or [])]
+        raw_pf = computed.get("plan_formulas") or {}
+        plan_formulas = {int(k): v for k, v in raw_pf.items()} if raw_pf else {}
         return FinancialDataRowOut(
             row_type="data", account_config=cfg,
             plan=computed["plan"], actual=computed["actual"],
-            cost_type=computed.get("cost_type"), **base,
+            cost_type=computed.get("cost_type"),
+            plan_formulas=plan_formulas,
+            **base,
         )
     return FinancialFormulaRowOut(
         row_type="formula", formula=computed["formula"] or "",
@@ -429,6 +433,7 @@ def _row_update_vals(row_in) -> dict:
             "account_config": [c.model_dump() for c in row_in.account_config],
             "cost_type": row_in.cost_type,
             "formula": None,
+            "plan_formulas": {str(k): v for k, v in row_in.plan_formulas.items()} if row_in.plan_formulas else {},
             "m01": plan.get(1), "m02": plan.get(2), "m03": plan.get(3),
             "m04": plan.get(4), "m05": plan.get(5), "m06": plan.get(6),
             "m07": plan.get(7), "m08": plan.get(8), "m09": plan.get(9),

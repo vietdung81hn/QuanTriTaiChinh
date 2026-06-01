@@ -63,6 +63,7 @@ class FinancialDataRowOut(FinancialRowBase):
     plan: dict[int, Decimal]
     actual: dict[int, Decimal]
     cost_type: str | None = None
+    plan_formulas: dict[int, str] = {}
 
 
 class FinancialFormulaRowOut(FinancialRowBase):
@@ -100,6 +101,7 @@ class FinancialDataRowIn(BaseModel):
     name: str
     account_config: list[AccountConfigItem] = []
     plan: dict[int, Decimal] = {}
+    plan_formulas: dict[int, str] = {}
     row_format: RowFormatConfig | None = None
     flow_type: Literal["thu", "chi"] | None = None
     cost_type: str | None = None
