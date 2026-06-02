@@ -10,9 +10,16 @@ from app.reports.models import ReportTemplate
 from app.reports.template_schema import validate_report_template
 
 
-def seed_report_templates(db: Session, folder: Path) -> int:
+def _template_paths(folder: Path, *, include_starters: bool) -> list[Path]:
+    paths = sorted(folder.glob("*.json"))
+    if include_starters:
+        paths.extend(sorted((folder / "starters").glob("*.json")))
+    return paths
+
+
+def seed_report_templates(db: Session, folder: Path, *, include_starters: bool = False) -> int:
     count = 0
-    for path in folder.glob("*.json"):
+    for path in _template_paths(folder, include_starters=include_starters):
         payload = json.loads(path.read_text(encoding="utf-8"))
         definition = payload["definition"]
         validate_report_template(definition)
@@ -35,4 +42,3 @@ def seed_report_templates(db: Session, folder: Path) -> int:
         count += 1
     db.flush()
     return count
-

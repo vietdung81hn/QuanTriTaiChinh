@@ -1,15 +1,19 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.audit import hooks as audit_hooks
 from app.core.errors import AppError
+from app.rbac.service import RbacService
 from app.reports.authorization import ReportAuthorizationService
-from app.reports.models import ReportPermission, ReportSupplementalData
+from app.reports.models import ReportGridCell, ReportPermission, ReportSupplementalData, ReportTemplate
 from app.reports.repository import ReportRepository
-from app.reports.schemas import ReportDefinition, ReportPermissionGrant, ReportRead, SupplementalDataUpsert
+from app.reports.schemas import ReportCreate, ReportDefinition, ReportPermissionGrant, ReportRead, ReportUpdate, SupplementalDataUpsert
+from app.reports.template_schema import validate_report_template
 from app.users.models import User
+
+_BUILDER_EDIT = "report_builder.edit"
 
 
 class ReportCatalogService:
@@ -17,6 +21,84 @@ class ReportCatalogService:
         self.db = db
         self.repo = ReportRepository(db)
         self.authz = ReportAuthorizationService(db)
+
+    def _require_manage(self, actor: User) -> None:
+        if not RbacService(self.db).has_permission(actor, _BUILDER_EDIT):
+            raise AppError("Forbidden", status_code=403, code="forbidden")
+
+    def create_template(self, payload: ReportCreate, actor: User) -> ReportTemplate:
+        self._require_manage(actor)
+        if payload.scope == "global" and not actor.is_internal_admin:
+            raise AppError("Only internal admins can create global templates", status_code=403, code="forbidden")
+        if payload.scope == "tenant" and actor.tenant_id is None:
+            raise AppError("Tenant context required", status_code=400, code="tenant_context_required")
+        validate_report_template(payload.definition)
+        tenant_id = None if payload.scope == "global" else actor.tenant_id
+        existing = self.repo.get_by_key(payload.key, tenant_id)
+        if existing is not None:
+            raise AppError(f"Template key '{payload.key}' already exists", status_code=409, code="report_key_conflict")
+        report = ReportTemplate(
+            tenant_id=tenant_id,
+            key=payload.key,
+            name=payload.name,
+            scope=payload.scope,
+            required_permission=payload.required_permission,
+            definition=payload.definition,
+        )
+        self.db.add(report)
+        self.db.flush()
+        audit_hooks.report_template_created(
+            self.db, tenant_id=tenant_id, actor_user_id=actor.id, target_id=report.id, key=report.key, name=report.name
+        )
+        return report
+
+    def update_template(self, report_id: UUID, payload: ReportUpdate, actor: User) -> ReportTemplate:
+        self._require_manage(actor)
+        report = self.repo.get_visible(report_id, actor.tenant_id)
+        if report is None:
+            raise AppError("Report not found", status_code=404, code="report_not_found")
+        if report.scope == "global" and not actor.is_internal_admin:
+            raise AppError("Forbidden", status_code=403, code="forbidden")
+        changed: list[str] = []
+        if payload.name is not None and payload.name != report.name:
+            report.name = payload.name
+            changed.append("name")
+        if payload.required_permission is not None and payload.required_permission != report.required_permission:
+            report.required_permission = payload.required_permission
+            changed.append("required_permission")
+        if payload.definition is not None:
+            validate_report_template(payload.definition)
+            report.definition = payload.definition
+            changed.append("definition")
+        if changed:
+            self.db.flush()
+            audit_hooks.report_template_updated(
+                self.db, tenant_id=report.tenant_id, actor_user_id=actor.id, target_id=report.id, changed=changed
+            )
+        return report
+
+    def delete_template(self, report_id: UUID, actor: User) -> None:
+        self._require_manage(actor)
+        report = self.repo.get_visible(report_id, actor.tenant_id)
+        if report is None:
+            raise AppError("Report not found", status_code=404, code="report_not_found")
+        if report.scope == "global" and not actor.is_internal_admin:
+            raise AppError("Forbidden", status_code=403, code="forbidden")
+        tenant_id = report.tenant_id
+        target_id = report.id
+        key = report.key
+        # Hard-delete grid cells so the key can be reused without inheriting stale data.
+        self.db.execute(
+            delete(ReportGridCell).where(
+                ReportGridCell.tenant_id == tenant_id,
+                ReportGridCell.report_key == key,
+            )
+        )
+        report.is_active = False
+        self.db.flush()
+        audit_hooks.report_template_deleted(
+            self.db, tenant_id=tenant_id, actor_user_id=actor.id, target_id=target_id, key=key
+        )
 
     def list_authorized(self, user: User) -> list[ReportRead]:
         reports = [r for r in self.repo.list_visible(user.tenant_id) if self.authz.can_view(user, r)]

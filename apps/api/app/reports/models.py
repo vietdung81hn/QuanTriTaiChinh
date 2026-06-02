@@ -1,6 +1,7 @@
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +41,29 @@ class ReportPermission(UuidPkMixin, Base):
     permission_key: Mapped[str] = mapped_column(String(160), nullable=False)
     role_id: Mapped[str | None] = mapped_column(UUID(as_uuid=True), ForeignKey("roles.id"))
     user_id: Mapped[str | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+
+
+class ReportGridCell(UuidPkMixin, TimestampMixin, Base):
+    """Manual value / Excel formula for a plan_table cell (per row × period).
+
+    Modeled on ``forecast_plan_amounts``: ``value`` holds the manually entered
+    number or the cached formula result; ``formula`` holds the Excel string when
+    the cell is a formula. Bound rows are never stored here (recomputed live).
+    """
+
+    __tablename__ = "report_grid_cells"
+
+    tenant_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    report_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    row_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    month: Mapped[int] = mapped_column(Integer, nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
+    formula: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
 
 
 class ReportSupplementalData(UuidPkMixin, TimestampMixin, Base):

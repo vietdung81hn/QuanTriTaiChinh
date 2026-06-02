@@ -349,7 +349,6 @@ def seed_marketing_performance(
         WHERE tenant_id::text = :tid ORDER BY code
     """), {"tid": tenant_id}).all()
     app_map = {row[1]: row[0] for row in apps_rows}
-    app_cat = {row[1]: row[2] for row in apps_rows}
     print(f"  Marketing: {len(apps_rows)} apps trong DB. Insert performance rows...")
 
     inserted = 0

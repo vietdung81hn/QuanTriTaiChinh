@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
+from app.core.config import get_settings
 from app.db.context import set_app_context
 from app.db.session import get_db
 from app.main import create_app
@@ -99,3 +100,155 @@ def test_report_catalog_and_definition_contract(db_session: Session) -> None:
         definition_response = client.get(f"/reports/{report_id}")
         assert definition_response.status_code == 200
         assert definition_response.json()["definition"]["layout"] == {}
+
+
+def _seed_report_builder_user(db_session: Session) -> User:
+    tenant_id = uuid4()
+    user_id = uuid4()
+    role_id = uuid4()
+    edit_permission_id = uuid4()
+    view_permission_id = uuid4()
+
+    db_session.execute(
+        text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Builder Tenant', 'builder-tenant')"),
+        {"id": tenant_id},
+    )
+    db_session.execute(text("SELECT set_config('app.tenant_id', :tenant_id, true)"), {"tenant_id": str(tenant_id)})
+    db_session.execute(
+        text(
+            """
+            INSERT INTO users (id, tenant_id, email, full_name, password_hash)
+            VALUES (:id, :tenant_id, 'builder@example.com', 'Builder User', 'hash')
+            """
+        ),
+        {"id": user_id, "tenant_id": tenant_id},
+    )
+    db_session.execute(
+        text("INSERT INTO roles (id, tenant_id, key, name) VALUES (:id, :tenant_id, 'builder', 'Builder')"),
+        {"id": role_id, "tenant_id": tenant_id},
+    )
+    db_session.execute(
+        text(
+            """
+            INSERT INTO permissions (id, key, description) VALUES
+                (:edit_id, 'report_builder.edit', 'Edit report templates'),
+                (:view_id, 'report_builder.view', 'View report builder')
+            """
+        ),
+        {"edit_id": edit_permission_id, "view_id": view_permission_id},
+    )
+    for permission_id in (edit_permission_id, view_permission_id):
+        db_session.execute(
+            text("INSERT INTO role_permissions (tenant_id, role_id, permission_id) VALUES (:tenant_id, :role_id, :permission_id)"),
+            {"tenant_id": tenant_id, "role_id": role_id, "permission_id": permission_id},
+        )
+    db_session.execute(
+        text("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:tenant_id, :user_id, :role_id)"),
+        {"tenant_id": tenant_id, "user_id": user_id, "role_id": role_id},
+    )
+    db_session.flush()
+    actor = db_session.get(User, user_id)
+    assert actor is not None
+    return actor
+
+
+def _plan_table_definition(label: str = "Revenue") -> dict:
+    return {
+        "datasets": {},
+        "filters": {},
+        "visuals": {},
+        "layout": {},
+        "report_type": "plan_table",
+        "grid": {
+            "rows": [
+                {
+                    "kind": "bound",
+                    "key": "rev_511",
+                    "label": label,
+                    "binding": {
+                        "handler_key": "ledger.account_movement",
+                        "mode": "basic",
+                        "params": {"account_code": "511", "side": "credit"},
+                    },
+                }
+            ]
+        },
+    }
+
+
+def test_report_template_crud_contract(db_session: Session) -> None:
+    actor = _seed_report_builder_user(db_session)
+    settings = get_settings()
+
+    with _client(db_session, actor) as client:
+        client.cookies.set(settings.csrf_cookie_name, "csrf")
+        create_response = client.post(
+            "/reports",
+            headers={"X-CSRF-Token": "csrf"},
+            json={
+                "key": "builder_plan",
+                "name": "Builder Plan",
+                "scope": "tenant",
+                "required_permission": "report_builder.view",
+                "definition": _plan_table_definition(),
+            },
+        )
+        assert create_response.status_code == 201
+        report_id = create_response.json()["id"]
+
+        update_response = client.put(
+            f"/reports/{report_id}",
+            headers={"X-CSRF-Token": "csrf"},
+            json={"name": "Builder Plan Updated", "definition": _plan_table_definition("Revenue Updated")},
+        )
+        assert update_response.status_code == 200
+        assert update_response.json()["name"] == "Builder Plan Updated"
+
+        definition_response = client.get(f"/reports/{report_id}")
+        assert definition_response.status_code == 200
+        assert definition_response.json()["definition"]["grid"]["rows"][0]["label"] == "Revenue Updated"
+
+        delete_response = client.delete(f"/reports/{report_id}", headers={"X-CSRF-Token": "csrf"})
+        assert delete_response.status_code == 204
+
+        set_app_context(db_session, user_id=actor.id, tenant_id=actor.tenant_id)
+        active = db_session.scalar(
+            text("SELECT is_active FROM report_templates WHERE id = :id"),
+            {"id": report_id},
+        )
+        assert active is False
+        events = set(
+            db_session.scalars(
+                text(
+                    """
+                    SELECT event_type
+                    FROM audit_logs
+                    WHERE target_type = 'report_template'
+                    """
+                )
+            )
+        )
+        assert {"report_template_created", "report_template_updated", "report_template_deleted"} <= events
+
+
+def test_report_template_create_rejects_unknown_handler_key(db_session: Session) -> None:
+    actor = _seed_report_builder_user(db_session)
+    settings = get_settings()
+    definition = _plan_table_definition()
+    definition["grid"]["rows"][0]["binding"]["handler_key"] = "unknown.handler"
+
+    with _client(db_session, actor) as client:
+        client.cookies.set(settings.csrf_cookie_name, "csrf")
+        response = client.post(
+            "/reports",
+            headers={"X-CSRF-Token": "csrf"},
+            json={
+                "key": "bad_builder_plan",
+                "name": "Bad Builder Plan",
+                "scope": "tenant",
+                "required_permission": "report_builder.view",
+                "definition": definition,
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "report_template_invalid"

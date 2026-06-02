@@ -10,6 +10,7 @@ import {
   FileText,
   HelpCircle,
   Key,
+  LayoutList,
   LineChart,
   LogOut,
   PieChart,
@@ -43,6 +44,7 @@ type NavItem = {
   icon: ReactNode;
   disabled?: boolean;
   match?: string;
+  requiredAny?: string[];
 };
 
 const KINH_DOANH: NavItem[] = [
@@ -51,6 +53,20 @@ const KINH_DOANH: NavItem[] = [
   { to: "/du-bao", label: "Dự báo dòng tiền", icon: <BarChart2 size={15} />, match: "/du-bao" },
   { to: "/phan-tich", label: "Phân tích tài chính", icon: <LineChart size={15} />, match: "/phan-tich" },
   { to: "/marketing", label: "Marketing Analytics", icon: <PieChart size={15} />, match: "/marketing" },
+  {
+    to: "/bao-cao",
+    label: "Báo cáo theo mẫu",
+    icon: <FileText size={15} />,
+    match: "/bao-cao",
+    requiredAny: ["report_builder.view"],
+  },
+  {
+    to: "/bao-cao/builder",
+    label: "Quản lý mẫu",
+    icon: <LayoutList size={15} />,
+    match: "/bao-cao/builder",
+    requiredAny: ["report_builder.edit", "admin.reports.manage"],
+  },
 ];
 
 const QUAN_TRI: NavItem[] = [
@@ -104,10 +120,16 @@ function GuideSubmenu({ currentPath, collapsed }: { currentPath: string; collaps
   );
 }
 
-function SidebarNav({ items, currentPath }: { items: NavItem[]; currentPath: string }) {
+function canAccessNavItem(user: CurrentUser, item: NavItem): boolean {
+  if (!item.requiredAny?.length) return true;
+  if (user.is_internal_admin) return true;
+  return item.requiredAny.some((permission) => user.permissions.includes(permission));
+}
+
+function SidebarNav({ items, currentPath, user }: { items: NavItem[]; currentPath: string; user: CurrentUser }) {
   return (
     <nav className="sidebar-nav">
-      {items.map((item) => {
+      {items.filter((item) => canAccessNavItem(user, item)).map((item) => {
         const isActive = item.match ? currentPath.startsWith(item.match) : false;
         if (item.disabled) {
           return (
@@ -188,6 +210,7 @@ export function AppShell({ user, onLogout, children }: Props) {
   const isForecast = path.startsWith("/du-bao");
   const isFinancial = path.startsWith("/phan-tich");
   const isMarketing = path.startsWith("/marketing");
+  const isBaoCao = path.startsWith("/bao-cao");
   const isUsers = path.startsWith("/users");
   const isCauHinh = path.startsWith("/cau-hinh");
   const isUserGuide = path.startsWith("/huong-dan");
@@ -255,13 +278,13 @@ export function AppShell({ user, onLogout, children }: Props) {
         {/* KINH DOANH */}
         <div className="sidebar-section">
           <div className="sidebar-section-label">KINH DOANH</div>
-          <SidebarNav items={KINH_DOANH} currentPath={path} />
+          <SidebarNav items={KINH_DOANH} currentPath={path} user={user} />
         </div>
 
         {/* QUẢN TRỊ */}
         <div className="sidebar-section">
           <div className="sidebar-section-label">QUẢN TRỊ</div>
-          <SidebarNav items={QUAN_TRI} currentPath={path} />
+          <SidebarNav items={QUAN_TRI} currentPath={path} user={user} />
         </div>
 
         {/* HƯỚNG DẪN */}
@@ -352,7 +375,7 @@ export function AppShell({ user, onLogout, children }: Props) {
       <main className="content">
         <TenantContext.Provider value={confirmedTenant}>
         <PageContext.Provider value={{ context: pageCtx, setContext: setPageCtx, charts, registerChart, unregisterChart }}>
-        {isUserGuide ? (
+        {isUserGuide || isBaoCao ? (
           children
         ) : (isCashflow || isDebt || isForecast || isFinancial || isMarketing) ? (
           user.is_internal_admin && !confirmedTenant ? (

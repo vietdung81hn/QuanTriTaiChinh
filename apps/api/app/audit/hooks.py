@@ -67,6 +67,9 @@ FOUNDATION_AUDIT_EVENTS = {
     "debt_plan_payment_deleted",
     "debt_plan_attachment_uploaded",
     "debt_plan_attachment_deleted",
+    "report_template_created",
+    "report_template_updated",
+    "report_template_deleted",
     "forecast_plan_saved",
     "forecast_plan_deleted",
     "ai_analysis_query_submitted",
@@ -502,6 +505,64 @@ def supplemental_data_deleted(db: Session, *, tenant_id: UUID, actor_user_id: UU
         actor_user_id=actor_user_id,
         target_type="report_supplemental_data",
         target_id=target_id,
+    )
+
+
+def report_template_created(
+    db: Session,
+    *,
+    tenant_id: UUID | None,
+    actor_user_id: UUID,
+    target_id: UUID,
+    key: str,
+    name: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "report_template_created",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="report_template",
+        target_id=target_id,
+        metadata={"key": key, "name": name},
+    )
+
+
+def report_template_updated(
+    db: Session,
+    *,
+    tenant_id: UUID | None,
+    actor_user_id: UUID,
+    target_id: UUID,
+    changed: list[str],
+) -> None:
+    write_foundation_event(
+        db,
+        "report_template_updated",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="report_template",
+        target_id=target_id,
+        metadata={"changed": changed},
+    )
+
+
+def report_template_deleted(
+    db: Session,
+    *,
+    tenant_id: UUID | None,
+    actor_user_id: UUID,
+    target_id: UUID,
+    key: str,
+) -> None:
+    write_foundation_event(
+        db,
+        "report_template_deleted",
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        target_type="report_template",
+        target_id=target_id,
+        metadata={"key": key},
     )
 
 

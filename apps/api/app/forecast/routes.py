@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
 from decimal import Decimal
-from typing import Annotated, Generator
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -12,8 +11,7 @@ from sqlalchemy.orm import Session
 from app.audit import hooks as audit_hooks
 from app.auth.dependencies import get_current_user
 from app.core.errors import AppError
-from app.datasources.repository import DatasourceRepository
-from app.datasources.sqlserver import SqlServerConnectionConfig, build_connection_string
+from app.datasources.connection import get_sqlserver_conn as _get_conn
 from app.db.context import set_app_context
 from app.db.session import get_db
 from app.forecast import datasets
@@ -33,7 +31,6 @@ from app.forecast.schemas import (
     ListItemInfo,
 )
 from app.rbac.service import RbacService
-from app.security.secrets import StoredSecret, get_secret_provider
 from app.users.models import User
 
 router = APIRouter(tags=["forecast"])
@@ -53,52 +50,6 @@ def _get_tid(
         set_app_context(db, user_id=actor.id, tenant_id=tenant_id, is_internal_admin=True)
         return tenant_id
     raise AppError("Tenant context required", status_code=400, code="tenant_context_required")
-
-
-@contextmanager
-def _get_conn(db: Session, tid: UUID) -> Generator:
-    repo = DatasourceRepository(db)
-    active = [ds for ds in repo.list_for_tenant(tid) if ds.is_active]
-    if not active:
-        raise AppError(
-            "No active datasource configured",
-            status_code=502,
-            code="datasource_not_configured",
-        )
-
-    ds = active[0]
-    password = ""
-    if not ds.use_windows_auth:
-        password = get_secret_provider().reveal(
-            StoredSecret(secret_ref=ds.secret_ref, encrypted_payload=ds.encrypted_payload)
-        )
-    config = SqlServerConnectionConfig(
-        server_host=ds.server_host,
-        port=ds.port,
-        instance_name=ds.instance_name,
-        database_name=ds.database_name,
-        username=ds.username,
-        password=password,
-        use_windows_auth=ds.use_windows_auth,
-        encrypt_connection=ds.encrypt_connection,
-        trust_server_certificate=ds.trust_server_certificate,
-    )
-
-    import pyodbc
-
-    try:
-        conn = pyodbc.connect(build_connection_string(config), timeout=10)
-    except Exception:
-        raise AppError(
-            "SQL Server connection failed",
-            status_code=502,
-            code="datasource_connection_failed",
-        ) from None
-
-    try:
-        yield conn
-    finally:
-        conn.close()
 
 
 def _check_permission(db: Session, actor: User, permission_key: str = _READ_PERMISSION) -> None:

@@ -64,6 +64,7 @@ TRUNCATE_TABLES = [
     "mfa_challenges",
     "refresh_tokens",
     "audit_logs",
+    "report_grid_cells",
     "report_permissions",
     "report_templates",
     "datasets",

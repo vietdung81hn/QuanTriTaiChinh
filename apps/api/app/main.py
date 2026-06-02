@@ -52,6 +52,11 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     register_exception_handlers(app)
+
+    # Populate the report dataset-handler registry (import side effects).
+    # Use a non-`app` binding so this import does not shadow the FastAPI `app` local.
+    from app.reports import handlers as _report_handlers  # noqa: F401
+
     app.include_router(health_router)
 
     from app.ai_analysis.routes import router as ai_router

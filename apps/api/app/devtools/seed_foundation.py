@@ -21,6 +21,8 @@ DEFAULT_PERMISSIONS = [
     ("marketing.edit", "Edit marketing data and campaigns"),
     ("ai_analysis.use", "Use the AI financial assistant"),
     ("ai_analysis.configure", "Configure AI providers and settings"),
+    ("report_builder.view", "View and run report templates"),
+    ("report_builder.edit", "Create, update and delete report templates and save grid cells"),
     ("admin.users.manage", "Manage tenant users"),
     ("admin.datasource.manage", "Manage tenant datasource metadata"),
     ("admin.reports.manage", "Manage report templates and permissions"),

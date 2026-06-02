@@ -1,0 +1,32 @@
+{
+  "key": "plan_table_demo",
+  "name": "Báo cáo mẫu (Plan Table)",
+  "scope": "global",
+  "required_permission": "report_builder.view",
+  "version": 1,
+  "definition": {
+    "report_type": "plan_table",
+    "datasets": [],
+    "filters": [],
+    "visuals": [],
+    "layout": {},
+    "grid": {
+      "columns": { "kind": "periods", "granularity": "month" },
+      "rows": [
+        { "kind": "group", "key": "sec_rev", "label": "DOANH THU", "format": { "bold": true } },
+        {
+          "kind": "bound",
+          "key": "rev_511",
+          "label": "Doanh thu bán hàng",
+          "binding": {
+            "handler_key": "ledger.account_movement",
+            "mode": "basic",
+            "params": { "account_code": "511", "side": "credit", "sign": 1, "include_children": true }
+          }
+        },
+        { "kind": "manual", "key": "adjust", "label": "Điều chỉnh tay" },
+        { "kind": "formula", "key": "net_rev", "label": "Doanh thu thuần", "formula": "=A2+A3" }
+      ]
+    }
+  }
+}

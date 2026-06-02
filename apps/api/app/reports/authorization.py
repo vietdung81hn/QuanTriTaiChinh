@@ -10,6 +10,8 @@ class ReportAuthorizationService:
         self.rbac = RbacService(db)
 
     def can_view(self, user: User, report: ReportTemplate) -> bool:
+        if user.is_internal_admin:
+            return True
         if report.scope == "tenant" and report.tenant_id != user.tenant_id:
             return False
         return self.rbac.has_permission(user, report.required_permission)

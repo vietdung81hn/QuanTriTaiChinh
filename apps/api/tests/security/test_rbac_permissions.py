@@ -3,8 +3,22 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.devtools.seed_foundation import DEFAULT_PERMISSIONS, ROLE_PRESETS
+from app.rbac.routes import _permission_group
 from app.rbac.service import RbacService
 from app.users.models import User
+
+
+def test_report_builder_permissions_are_seeded_for_tenant_admin_preset() -> None:
+    permission_keys = {key for key, _ in DEFAULT_PERMISSIONS}
+    assert {"report_builder.view", "report_builder.edit"}.issubset(permission_keys)
+
+    tenant_admin_permissions = set(ROLE_PRESETS["tenant_admin"][1])
+    assert {"report_builder.view", "report_builder.edit"}.issubset(tenant_admin_permissions)
+
+
+def test_report_builder_permission_group_label() -> None:
+    assert _permission_group("report_builder.view") == "Báo cáo theo mẫu"
 
 
 def test_rbac_resolves_tenant_and_global_role_permissions(db_session: Session) -> None:

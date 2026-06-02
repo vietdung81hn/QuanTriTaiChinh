@@ -56,6 +56,7 @@ def _permission_group(key: str) -> str:
         "forecast": "Dự báo dòng tiền",
         "fund_balance": "Số dư quỹ",
         "marketing": "Marketing",
+        "report_builder": "Báo cáo theo mẫu",
     }.get(prefix, "Khác")
 
 
