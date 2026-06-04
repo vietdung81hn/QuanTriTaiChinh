@@ -21,20 +21,12 @@ const FinancialAnalysisPage = lazy(() =>
   import("./pages/financial/FinancialAnalysisPage").then((m) => ({ default: m.FinancialAnalysisPage }))
 );
 
+const FinancialStatementsPage = lazy(() =>
+  import("./pages/financial-statements/FinancialStatementsPage").then((m) => ({ default: m.FinancialStatementsPage }))
+);
+
 const MarketingPage = lazy(() =>
   import("./pages/marketing/MarketingPage").then((m) => ({ default: m.MarketingPage }))
-);
-
-const ReportRunnerPage = lazy(() =>
-  import("./pages/reports/ReportRunnerPage").then((m) => ({ default: m.ReportRunnerPage }))
-);
-
-const ReportsListPage = lazy(() =>
-  import("./pages/reports/ReportsListPage").then((m) => ({ default: m.ReportsListPage }))
-);
-
-const ReportBuilderPage = lazy(() =>
-  import("./pages/reports/ReportBuilderPage").then((m) => ({ default: m.ReportBuilderPage }))
 );
 
 const UserGuidePage = lazy(() =>
@@ -102,42 +94,18 @@ export function App() {
             }
           />
           <Route
+            path="/bao-cao-tai-chinh/*"
+            element={
+              <Suspense fallback={<div className="loading">Loading...</div>}>
+                <FinancialStatementsPage />
+              </Suspense>
+            }
+          />
+          <Route
             path="/marketing/*"
             element={
               <Suspense fallback={<div className="loading">Loading...</div>}>
                 <MarketingPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/bao-cao/builder/new"
-            element={
-              <Suspense fallback={<div className="loading">Loading...</div>}>
-                <ReportBuilderPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/bao-cao/builder/:id"
-            element={
-              <Suspense fallback={<div className="loading">Loading...</div>}>
-                <ReportBuilderPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/bao-cao/builder"
-            element={
-              <Suspense fallback={<div className="loading">Loading...</div>}>
-                <ReportsListPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/bao-cao/*"
-            element={
-              <Suspense fallback={<div className="loading">Loading...</div>}>
-                <ReportRunnerPage />
               </Suspense>
             }
           />

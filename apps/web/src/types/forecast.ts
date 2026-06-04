@@ -41,6 +41,8 @@ export type ForecastCustomRowOut = {
   label: string;
   amounts: Record<number, string>;
   formulas?: Record<number, string>;
+  actuals?: Record<number, string>; // period_key → manual TT value
+  actual_formulas?: Record<number, string>; // period_key → Excel formula for TT cell
 };
 
 export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut | ForecastCustomRowOut;
@@ -91,6 +93,8 @@ export type CustomRow = {
   label: string;
   amounts: Record<number, number>;
   formulas: Record<number, string>;
+  actuals: Record<number, number>; // period_key → manual TT value
+  actualFormulas: Record<number, string>; // period_key → Excel formula for TT cell
 };
 
 export type ForecastRow = DataRow | SumRow | FormulaRow | CustomRow;

@@ -100,6 +100,8 @@ def get_forecast_plan(
     row_ids = [r.id for r in rows]
     amounts_map: dict[str, dict[int, Decimal]] = {str(r.id): {} for r in rows}
     formulas_map: dict[str, dict[int, str]] = {str(r.id): {} for r in rows}
+    custom_actuals_map: dict[str, dict[int, Decimal]] = {str(r.id): {} for r in rows}
+    actual_formulas_map: dict[str, dict[int, str]] = {str(r.id): {} for r in rows}
     if row_ids:
         amount_rows = list(
             db.scalars(
@@ -121,6 +123,10 @@ def get_forecast_plan(
             amounts_map[str(a.row_id)][period_key] = a.planned_amount
             if a.formula:
                 formulas_map[str(a.row_id)][period_key] = a.formula
+            if a.actual_amount is not None:
+                custom_actuals_map[str(a.row_id)][period_key] = a.actual_amount
+            if a.actual_formula:
+                actual_formulas_map[str(a.row_id)][period_key] = a.actual_formula
 
     list_item_ids = [str(r.list_item_id) for r in rows if r.row_type == "data" and r.list_item_id]
     actuals_map: dict[str, dict[int, Decimal]] = {}
@@ -171,6 +177,8 @@ def get_forecast_plan(
                     label=r.label or "",
                     amounts=amounts_map.get(rid, {}),
                     formulas=formulas_map.get(rid, {}),
+                    actuals=custom_actuals_map.get(rid, {}),
+                    actual_formulas=actual_formulas_map.get(rid, {}),
                 )
             )
         else:
@@ -287,7 +295,7 @@ def save_forecast_plan(
             )
         )
         for rid, row_in in saved_rows:
-            if isinstance(row_in, (ForecastDataRowIn, ForecastCustomRowIn)):
+            if isinstance(row_in, ForecastDataRowIn):
                 for period_key, amount in row_in.amounts.items():
                     db.add(ForecastPlanAmount(
                         row_id=rid,
@@ -295,6 +303,19 @@ def save_forecast_plan(
                         month=period_key % 100,
                         planned_amount=amount,
                         formula=row_in.formulas.get(period_key),
+                    ))
+            elif isinstance(row_in, ForecastCustomRowIn):
+                # A cell may carry KH only, TT only, or both — persist the union of keys.
+                period_keys = set(row_in.amounts) | set(row_in.actuals)
+                for period_key in period_keys:
+                    db.add(ForecastPlanAmount(
+                        row_id=rid,
+                        year=period_key // 100,
+                        month=period_key % 100,
+                        planned_amount=row_in.amounts.get(period_key, Decimal("0")),
+                        formula=row_in.formulas.get(period_key),
+                        actual_amount=row_in.actuals.get(period_key),
+                        actual_formula=row_in.actual_formulas.get(period_key),
                     ))
 
     actuals_map_save: dict[str, dict[int, Decimal]] = {}
@@ -333,6 +354,7 @@ def save_forecast_plan(
             out_rows.append(ForecastCustomRowOut(
                 id=str(rid), sort_order=row_in.sort_order, row_type="custom",
                 label=row_in.label, amounts=row_in.amounts, formulas=row_in.formulas,
+                actuals=row_in.actuals, actual_formulas=row_in.actual_formulas,
             ))
         else:
             out_rows.append(ForecastSumRowOut(

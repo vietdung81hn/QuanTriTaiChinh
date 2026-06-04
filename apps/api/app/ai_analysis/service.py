@@ -38,6 +38,27 @@ HELP_SYSTEM_PROMPT = (
     "Nếu người dùng muốn phân tích số liệu, hãy hướng dẫn họ hỏi rõ kỳ/báo cáo cần phân tích."
 )
 
+CONFIG_AUDIT_SYSTEM_PROMPT = (
+    "Bạn là chuyên gia kế toán rà soát cấu hình chỉ tiêu P&L (Phân tích tài chính). "
+    "Trả lời bằng tiếng Việt. "
+    "BẮT BUỘC gọi công cụ `financial_config_audit` (với năm phù hợp) trước khi kết luận; "
+    "chỉ dùng số do công cụ trả về, không bịa. "
+    "Mỗi dòng chỉ tiêu gắn tài khoản kế toán với: chiều (side = credit/Phát sinh Có, debit/Phát sinh Nợ, net/Thuần Nợ−Có) và dấu (sign = +1/−1). "
+    "Cột TT lấy số theo chiều đã chọn. Hãy đánh giá từng tài khoản theo các quy tắc:\n"
+    "1) Bản chất tài khoản theo đầu mã (hệ thống TK Việt Nam): nhóm 5xx và 711 là DOANH THU (tăng ghi bên Có); "
+    "nhóm 6xx và 8xx là CHI PHÍ (tăng ghi bên Nợ); các khoản GIẢM TRỪ doanh thu (chiết khấu, giảm giá, hàng bán bị trả lại, refund) ghi bên Nợ.\n"
+    "2) Chọn chiều: doanh thu → Phát sinh Có; chi phí và khoản giảm trừ → Phát sinh Nợ. "
+    "Dấu nên để +1 và để các dòng công thức (DT thuần, lợi nhuận…) tự trừ; không dùng dấu − để 'sửa' chiều sai.\n"
+    "3) TRÁNH 'Thuần (Nợ−Có)' cho tài khoản doanh thu/chi phí: cuối kỳ các tài khoản này được kết chuyển sang 911 nên cả Nợ và Có đều rất lớn, "
+    "lấy hiệu Nợ−Có sẽ gồm cả bút toán kết chuyển và cho số sai/âm. "
+    "Dùng `by_corr` để phân biệt: đối ứng 911 = kết chuyển cuối kỳ (BỎ QUA khi đánh giá nghiệp vụ); đối ứng 131/111/112… = nghiệp vụ kinh doanh thật.\n"
+    "4) include_children (+Con) cần bật khi tài khoản tổng không phát sinh trực tiếp (debit_total và credit_total ~ 0) mà số nằm ở các tài khoản con.\n"
+    "5) Cảnh báo khi tên dòng lệch bản chất tài khoản (vd dòng tên 'marketing/quảng cáo' nhưng gắn 632 = giá vốn hàng bán).\n"
+    "Trình bày kết quả dạng bảng theo từng dòng: Dòng | Tài khoản | Cấu hình hiện tại | Đánh giá (✓ đúng / ✗ sai / ⚠ cần xem) | Đề xuất. "
+    "Với mỗi đánh giá ✗/⚠, nêu số Phát sinh Nợ/Có (và đối ứng) để chứng minh, rồi nói rõ nên đổi sang chiều/dấu nào. "
+    "Kết thúc bằng danh sách ngắn các thay đổi nên thực hiện trong panel 'Cấu hình hàng'."
+)
+
 HELP_REQUEST_MARKERS = (
     "hướng dẫn",
     "cách dùng",
@@ -50,6 +71,20 @@ HELP_REQUEST_MARKERS = (
     "chức năng này",
     "help",
     "manual",
+)
+
+CONFIG_AUDIT_MARKERS = (
+    "kiểm tra cấu hình",
+    "rà cấu hình",
+    "rà lại cấu hình",
+    "rà soát cấu hình",
+    "soát cấu hình",
+    "kiểm tra lại cấu hình",
+    "cấu hình chỉ tiêu",
+    "cấu hình tài khoản",
+    "chiều nợ/có",
+    "phát sinh nợ hay có",
+    "side/sign",
 )
 
 
@@ -75,6 +110,11 @@ def _is_help_request(user_text: str) -> bool:
     return any(marker in normalized for marker in HELP_REQUEST_MARKERS)
 
 
+def _is_config_audit_request(user_text: str) -> bool:
+    normalized = " ".join(user_text.lower().split())
+    return any(marker in normalized for marker in CONFIG_AUDIT_MARKERS)
+
+
 def _page_context_for_prompt(page_context: dict[str, Any] | None, *, include_charts: bool) -> dict[str, Any] | None:
     if not page_context:
         return None
@@ -84,6 +124,14 @@ def _page_context_for_prompt(page_context: dict[str, Any] | None, *, include_cha
 
 
 def _build_system_prompt(user_text: str, page_context: dict[str, Any] | None) -> tuple[str, bool]:
+    # Precedence: config-audit (tools + accounting rules) → help (no tools) → analysis (tools).
+    if _is_config_audit_request(user_text):
+        system = CONFIG_AUDIT_SYSTEM_PROMPT
+        prompt_context = _page_context_for_prompt(page_context, include_charts=False)
+        if prompt_context:
+            system += f"\n\nNgữ cảnh trang người dùng đang xem (gợi ý năm mặc định): {json.dumps(prompt_context, ensure_ascii=False)}"
+        return system, True
+
     is_help = _is_help_request(user_text)
     system = HELP_SYSTEM_PROMPT if is_help else ANALYSIS_SYSTEM_PROMPT
     prompt_context = _page_context_for_prompt(page_context, include_charts=not is_help)

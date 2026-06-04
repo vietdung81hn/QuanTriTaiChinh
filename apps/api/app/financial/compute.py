@@ -162,6 +162,95 @@ def fetch_actuals(conn, account_config: list[dict], year: int) -> MonthlyValues:
     return result
 
 
+def audit_account(conn, item: dict, year: int) -> dict:
+    """Inspect one account_config item against the actual ledger for a year.
+
+    Returns the configured side/sign plus the real debit/credit totals and a
+    breakdown by corresponding account, so the AI can tell whether the chosen
+    side matches the account's nature (e.g. revenue posts to credit; the large
+    counterpart 911 entries are period-end closing, not business activity).
+    """
+    code = str(item.get("account_code", "")).strip()
+    side = item.get("side", "credit")
+    sign = int(item.get("sign", 1) or 1)
+    expense_item_id = item.get("expense_item_id")
+    include_children = bool(item.get("include_children"))
+
+    out: dict = {
+        "account_code": code,
+        "side": side,
+        "sign": sign,
+        "include_children": include_children,
+        "expense_item_id": expense_item_id,
+        "expense_item_name": item.get("expense_item_name"),
+        "account_name": None,
+        "debit_total": 0.0,
+        "credit_total": 0.0,
+        "net": 0.0,
+        "by_corr": [],
+    }
+    if not code or conn is None:
+        return out
+
+    if include_children:
+        acc_clause, acc_param = "AccountNumber LIKE ?", f"{code}%"
+    else:
+        acc_clause, acc_param = "AccountNumber = ?", code
+
+    where = f"{acc_clause} AND YEAR(RefDate) = ?"
+    params: list = [acc_param, year]
+    if expense_item_id:
+        where += " AND ExpenseItemID = ?"
+        params.append(expense_item_id)
+
+    try:
+        totals = conn.execute(
+            "SELECT SUM(DebitAmount) AS d, SUM(CreditAmount) AS c "
+            f"FROM GeneralLedger WHERE {where}",
+            *params,
+        ).fetchone()
+        if totals is not None:
+            debit = Decimal(str(totals.d or 0))
+            credit = Decimal(str(totals.c or 0))
+            out["debit_total"] = float(debit)
+            out["credit_total"] = float(credit)
+            out["net"] = float(debit - credit)
+    except Exception:
+        pass
+
+    try:
+        corr_rows = conn.execute(
+            "SELECT TOP 6 CorrespondingAccountNumber AS corr, "
+            "SUM(DebitAmount) AS d, SUM(CreditAmount) AS c "
+            f"FROM GeneralLedger WHERE {where} "
+            "GROUP BY CorrespondingAccountNumber "
+            "ORDER BY SUM(DebitAmount) + SUM(CreditAmount) DESC",
+            *params,
+        ).fetchall()
+        out["by_corr"] = [
+            {
+                "corr": r.corr,
+                "debit": float(Decimal(str(r.d or 0))),
+                "credit": float(Decimal(str(r.c or 0))),
+            }
+            for r in corr_rows
+        ]
+    except Exception:
+        pass
+
+    if not include_children:
+        try:
+            acc = conn.execute(
+                "SELECT AccountName FROM Account WHERE AccountNumber = ?", code
+            ).fetchone()
+            if acc is not None and acc.AccountName:
+                out["account_name"] = str(acc.AccountName).strip()
+        except Exception:
+            pass
+
+    return out
+
+
 # ---- Main compute function ----
 
 def compute_rows(

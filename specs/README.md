@@ -10,3 +10,5 @@ Current planned features:
 - `003-forecast-cashflow`: forecast plan and dashboard.
 - `004-financial-analysis`: P&L, break-even, and scenario simulator.
 - `005-report-template-engine`: dataset registry and metadata-driven report renderer.
+- `006-marketing-analytics`: marketing portfolio, campaign performance, scenarios, and forecast.
+- `007-financial-statements`: four-tab statutory financial statements from the accounting SQL Server.

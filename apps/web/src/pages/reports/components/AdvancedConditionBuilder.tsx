@@ -89,7 +89,7 @@ export function AdvancedConditionBuilder({ handler, value, onChange }: Props) {
           onChange={(e) => patch({ measure_column: e.target.value })}
           disabled={value.aggregate === "COUNT"}
         >
-          {handler.measures.map((measure) => (
+          {(handler.measures ?? []).map((measure) => (
             <option key={measure.key} value={measure.key}>{measure.label}</option>
           ))}
         </select>
@@ -153,7 +153,7 @@ export function AdvancedConditionBuilder({ handler, value, onChange }: Props) {
 
 export function defaultAdvancedCondition(handler: HandlerSpecOut): AdvancedConditionGroup {
   const aggregate = handler.aggregates[0] ?? "SUM";
-  const measure = handler.measures[0]?.key ?? "";
+  const measure = handler.measures?.[0]?.key ?? "";
   const dimension = handler.dimensions[0];
   return {
     op: "AND",

@@ -2056,11 +2056,14 @@ select {
   top: 54px;
   z-index: 3;
 }
-/* Corner cells: sticky both horizontally AND vertically */
-.forecast-table thead th.forecast-col-gutter,
-.forecast-table thead th.forecast-col-label,
-.forecast-table thead th.forecast-col-action {
-  z-index: 4;
+/* Corner cells: sticky both horizontally AND vertically — must sit ABOVE the sticky
+   period-header rows (z-index 3). The :nth-child(1) raises specificity to (0,3,3) so this
+   wins over `.forecast-table thead tr:nth-child(1) th` (0,2,3); otherwise the period
+   headers (painted later, same z-index) overlap the frozen "Danh mục"/"#" header. */
+.forecast-table thead tr:nth-child(1) th.forecast-col-gutter,
+.forecast-table thead tr:nth-child(1) th.forecast-col-label,
+.forecast-table thead tr:nth-child(1) th.forecast-col-action {
+  z-index: 5;
 }
 
 .forecast-col-month {
@@ -2782,7 +2785,7 @@ select {
 .pl-row--formula .pl-cell { background: var(--pl-row-bg, #fffef8); }
 .pl-row--formula .pl-cell--name { background: var(--pl-row-bg, #fffef8); }
 
-.pl-row:not(.pl-row--header):not(.pl-row--formula) .pl-cell {
+.pl-row:not(.pl-row--header):not(.pl-row--formula) .pl-cell:not(.pl-cell--name) {
   background: var(--pl-row-bg, transparent);
 }
 .pl-cell--name { background: var(--pl-row-bg, white); }
@@ -4438,6 +4441,21 @@ select {
 .ai-empty p { margin-top: 10px; font-size: 13px; line-height: 1.5; }
 .ai-empty-sm { color: #94a3b8; font-size: 13px; padding: 16px; }
 
+.ai-suggest-row { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ai-suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: #4338ca;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ai-suggest-chip:hover { background: #e0e7ff; border-color: #a5b4fc; }
+
 .ai-msg { display: flex; }
 .ai-msg--user { justify-content: flex-end; }
 .ai-msg--user .ai-msg-body {
@@ -4486,6 +4504,310 @@ select {
 .cau-hinh-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
 .llm-settings { max-width: 920px; }
 .settings-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+
+/* ── Financial statements ───────────────────────────────── */
+
+.fs-page {
+  gap: 10px;
+}
+
+.fs-filter-bar {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid #c9d9e8;
+  background: #f4f8fb;
+}
+
+.fs-filter-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #5e7182;
+}
+
+.fs-filter-bar input {
+  height: 32px;
+  min-width: 132px;
+  border: 1px solid #c8d5df;
+  border-radius: 4px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: #1e2d38;
+  background: #fff;
+}
+
+.fs-filter-bar .fs-check {
+  height: 32px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid #d5e0e8;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.fs-filter-bar .fs-check input {
+  min-width: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.fs-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  border-bottom: 1px solid #8fb7df;
+  min-height: 28px;
+}
+
+.fs-tabs button {
+  height: 26px;
+  min-width: 86px;
+  padding: 0 10px;
+  border: 1px solid #8fb7df;
+  border-bottom: 0;
+  border-radius: 0;
+  background: #cfe0f2;
+  color: #0d2638;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fs-tabs button.active {
+  background: #ffe58a;
+  color: #111827;
+}
+
+.fs-tabs button em {
+  margin-left: 6px;
+  font-style: normal;
+  color: #5f6b76;
+  font-weight: 500;
+}
+
+.fs-catalog-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #f6d99c;
+  background: #fff8e8;
+  color: #8a5b00;
+  font-size: 12px;
+}
+
+.fs-report-panel {
+  display: flex;
+  min-height: 480px;
+  flex-direction: column;
+  border: 1px solid #93b9de;
+  background: #cfe0f2;
+}
+
+.fs-report-title {
+  position: relative;
+  padding: 10px 12px 8px;
+  text-align: center;
+  color: #111827;
+}
+
+.fs-report-title h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.fs-report-title p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.fs-method-note {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 11px;
+  font-style: italic;
+}
+
+.fs-grid-wrap {
+  flex: 1;
+  overflow: auto;
+  background: #fff;
+}
+
+.fs-grid {
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.fs-grid th,
+.fs-grid td {
+  border: 1px solid #d8dfe6;
+  padding: 3px 7px;
+  height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #b8d1ec;
+  color: #153246;
+  font-weight: 600;
+}
+
+.fs-grid thead tr:first-child .fs-grid-group {
+  top: 0;
+}
+
+.fs-grid thead tr:nth-child(2) th {
+  top: 23px;
+}
+
+.fs-grid tbody tr.fs-row-section td,
+.fs-grid tbody tr.fs-row-total td {
+  background: #fff3c6;
+  font-weight: 700;
+}
+
+.fs-grid tbody tr.fs-row-subtotal td {
+  background: #fff8df;
+  font-weight: 700;
+  font-style: italic;
+}
+
+.fs-grid tbody tr:hover td {
+  background: #eef6ff;
+}
+
+.fs-align-left {
+  text-align: left;
+}
+
+.fs-align-center {
+  text-align: center;
+}
+
+.fs-align-right {
+  text-align: right;
+}
+
+.fs-negative {
+  color: #ff0000;
+}
+
+.fs-empty-cell {
+  height: 160px;
+  text-align: center;
+  color: #6b7280;
+  background: #fff;
+}
+
+.fs-state {
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid #d8e4ee;
+  background: #fff;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.fs-state-error {
+  color: #991b1b;
+  background: #fff5f5;
+}
+
+.fs-state-error span {
+  color: #b91c1c;
+}
+
+@media (max-width: 768px) {
+  .fs-filter-bar {
+    align-items: stretch;
+  }
+
+  .fs-filter-bar label,
+  .fs-filter-bar button {
+    flex: 1 1 160px;
+  }
+
+  .fs-tabs {
+    overflow-x: auto;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .sidebar,
+  .module-header,
+  .fs-filter-bar,
+  .fs-tabs,
+  .fs-catalog-warning {
+    display: none !important;
+  }
+
+  .shell,
+  .content,
+  .cashflow-page,
+  .fs-page {
+    display: block !important;
+    min-height: 0;
+    overflow: visible !important;
+  }
+
+  .fs-report-panel {
+    border: 0;
+    background: #fff;
+    min-height: 0;
+  }
+
+  .fs-report-title {
+    padding: 0 0 8px;
+  }
+
+  .fs-grid-wrap {
+    overflow: visible;
+  }
+
+  .fs-grid {
+    table-layout: auto;
+    font-size: 10px;
+  }
+
+  .fs-grid th {
+    position: static;
+    background: #dbeafe !important;
+  }
+
+  .fs-grid th,
+  .fs-grid td {
+    border-color: #9ca3af;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}
 .settings-subtitle { font-size: 14px; font-weight: 600; margin: 20px 0 10px; }
 .llm-general { display: flex; flex-direction: column; gap: 10px; max-width: 460px; }
 .llm-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; }

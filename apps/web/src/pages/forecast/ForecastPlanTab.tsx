@@ -126,7 +126,7 @@ type Evaluator = {
  * legacy `{name}` formula rows see formula-computed values. Memoized with a `visiting`
  * set so circular references resolve to `#CYCLE` instead of looping forever.
  */
-function buildEvaluator(rows: ForecastRow[], periods: Period[]): Evaluator {
+export function buildEvaluator(rows: ForecastRow[], periods: Period[]): Evaluator {
   const periodIndex = new Map<number, number>();
   periods.forEach((p, i) => periodIndex.set(p.year * 100 + p.month, i));
   const cache = new Map<string, CellResult>();
@@ -138,38 +138,50 @@ function buildEvaluator(rows: ForecastRow[], periods: Period[]): Evaluator {
     return evalCell(pi * 2, rowIdx).value ?? 0;
   }
 
+  function dataTt(rowIdx: number, pk: number): number {
+    const pi = periodIndex.get(pk);
+    if (pi === undefined) return 0;
+    return evalCell(pi * 2 + 1, rowIdx).value ?? 0;
+  }
+
   function sumAt(sumRow: SumRow, pk: number): { kh: number; tt: number } {
-    const sumIdx = rows.findIndex((r) => r.id === sumRow.id);
-    let prevSumIdx = -1;
-    for (let i = sumIdx - 1; i >= 0; i--) {
-      if (rows[i].rowType === "sum") { prevSumIdx = i; break; }
-    }
+    // Sum the rows the user selected via the ⚙ "Bao gồm các dòng" list, regardless of
+    // position: every data/custom row not in excludedRowIds. (Section-header Σ rows sit
+    // above their data, so a positional range would miss them.)
     let kh = 0, tt = 0;
-    for (let i = prevSumIdx + 1; i < sumIdx; i++) {
-      const r = rows[i];
-      if (r.rowType !== "data" && r.rowType !== "custom") continue;
-      if (sumRow.excludedRowIds.includes(r.id)) continue;
+    rows.forEach((r, i) => {
+      if (r.rowType !== "data" && r.rowType !== "custom") return;
+      if (sumRow.excludedRowIds.includes(r.id)) return;
       kh += dataKh(i, pk);
-      tt += r.rowType === "data" ? (r.actuals[pk] ?? 0) : 0;
-    }
+      tt += dataTt(i, pk);
+    });
     return { kh, tt };
   }
 
   function formulaAt(formulaRow: FormulaRow, pk: number): { kh: number; tt: number } {
+    // Only evaluate the rows this formula actually references by {name}. Evaluating every
+    // row would force-compute unrelated rows, creating spurious cross-row references whose
+    // #CYCLE fallback (0) then pollutes the shared cache (see evaluator-crossref test).
+    const refs = new Set(
+      Array.from(formulaRow.formula.matchAll(/\{([^}]+)\}/g), (m) => m[1]),
+    );
     const khMap: Record<string, number> = {};
     const ttMap: Record<string, number> = {};
     rows.forEach((r, i) => {
       if (r.id === formulaRow.id) return;
+      const name = r.rowType === "data" ? r.listItemName : r.label;
+      if (!refs.has(name)) return;
       if (r.rowType === "data") {
-        khMap[r.listItemName] = dataKh(i, pk);
-        ttMap[r.listItemName] = r.actuals[pk] ?? 0;
-      } else if (r.rowType === "custom") {
-        khMap[r.label] = dataKh(i, pk);
-        ttMap[r.label] = 0;
+        khMap[name] = dataKh(i, pk);
+        ttMap[name] = r.actuals[pk] ?? 0;
       } else if (r.rowType === "sum") {
         const s = sumAt(r, pk);
-        khMap[r.label] = s.kh;
-        ttMap[r.label] = s.tt;
+        khMap[name] = s.kh;
+        ttMap[name] = s.tt;
+      } else {
+        // custom or formula row — resolve through evalCell (cycle-guarded).
+        khMap[name] = dataKh(i, pk);
+        ttMap[name] = dataTt(i, pk);
       }
     });
     return {
@@ -199,7 +211,11 @@ function buildEvaluator(rows: ForecastRow[], periods: Period[]): Evaluator {
       return { value: pk in r.amounts ? r.amounts[pk] : null, error: null };
     }
     if (r.rowType === "custom") {
-      if (sub === 1) return { value: null, error: null };
+      if (sub === 1) {
+        const af = r.actualFormulas[pk];
+        if (isFormula(af)) return { value: evaluateFormula(af, resolve), error: null };
+        return { value: pk in r.actuals ? r.actuals[pk] : null, error: null };
+      }
       const f = r.formulas[pk];
       if (isFormula(f)) return { value: evaluateFormula(f, resolve), error: null };
       return { value: pk in r.amounts ? r.amounts[pk] : null, error: null };
@@ -266,6 +282,10 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
       for (const [k, v] of Object.entries(r.amounts ?? {})) amounts[Number(k)] = parseFloat(String(v)) || 0;
       const formulas: Record<number, string> = {};
       for (const [k, v] of Object.entries(r.formulas ?? {})) formulas[Number(k)] = String(v);
+      const actuals: Record<number, number> = {};
+      for (const [k, v] of Object.entries(r.actuals ?? {})) actuals[Number(k)] = parseFloat(String(v)) || 0;
+      const actualFormulas: Record<number, string> = {};
+      for (const [k, v] of Object.entries(r.actual_formulas ?? {})) actualFormulas[Number(k)] = String(v);
       return {
         id: r.id,
         rowType: "custom" as const,
@@ -273,6 +293,8 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         label: r.label,
         amounts,
         formulas,
+        actuals,
+        actualFormulas,
       } satisfies CustomRow;
     } else {
       return {
@@ -393,6 +415,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         label: "Dòng tùy chỉnh",
         amounts: {},
         formulas: {},
+        actuals: {},
+        actualFormulas: {},
       } satisfies CustomRow,
     ]);
   }
@@ -434,14 +458,28 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
     );
   }
 
-  /** Commit a KH cell edit: a leading `=` stores an Excel formula, otherwise a number. */
-  function setCell(rowId: string, periodKey: number, text: string) {
+  /** Commit a cell edit: a leading `=` stores an Excel formula, otherwise a number.
+   *  sub 0 = KH (plan) for data/custom rows; sub 1 = TT (actual), custom rows only. */
+  function setCell(rowId: string, periodKey: number, sub: 0 | 1, text: string) {
     setRows((prev) =>
       prev.map((r) => {
-        if (r.id !== rowId || (r.rowType !== "data" && r.rowType !== "custom")) return r;
+        if (r.id !== rowId) return r;
+        const t = text.trim();
+        if (sub === 1) {
+          if (r.rowType !== "custom") return r;
+          const actuals = { ...r.actuals };
+          const actualFormulas = { ...r.actualFormulas };
+          if (isFormula(t)) {
+            actualFormulas[periodKey] = t;
+          } else {
+            delete actualFormulas[periodKey];
+            actuals[periodKey] = parseMoney(text);
+          }
+          return { ...r, actuals, actualFormulas };
+        }
+        if (r.rowType !== "data" && r.rowType !== "custom") return r;
         const amounts = { ...r.amounts };
         const formulas = { ...r.formulas };
-        const t = text.trim();
         if (isFormula(t)) {
           formulas[periodKey] = t;
         } else {
@@ -499,6 +537,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
           } else if (r.rowType === "custom") {
             const amounts: Record<number, number> = {};
             const formulas: Record<number, string> = {};
+            const actuals: Record<number, number> = {};
+            const actualFormulas: Record<number, string> = {};
             periods.forEach(({ year, month }, pi) => {
               const pk = year * 100 + month;
               const f = r.formulas[pk];
@@ -508,6 +548,13 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               } else if (r.amounts[pk]) {
                 amounts[pk] = r.amounts[pk];
               }
+              const af = r.actualFormulas[pk];
+              if (isFormula(af)) {
+                actualFormulas[pk] = af;
+                actuals[pk] = evaluator.evalCell(pi * 2 + 1, i).value ?? 0;
+              } else if (r.actuals[pk]) {
+                actuals[pk] = r.actuals[pk];
+              }
             });
             return {
               id: r.id,
@@ -516,6 +563,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               label: r.label,
               amounts,
               formulas,
+              actuals,
+              actual_formulas: actualFormulas,
             };
           } else {
             return {
@@ -683,7 +732,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     onChangeItem={(id, name) =>
                       updateDataRow(row.id, { listItemId: id, listItemName: name })
                     }
-                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, text)}
+                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, 0, text)}
                     onRemove={() => removeRow(row.id)}
                   />
                 );
@@ -694,6 +743,12 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     return [pk, evaluator.evalCell(pi * 2, rowIdx)];
                   }),
                 ) as Record<number, CellResult>;
+                const ttResults = Object.fromEntries(
+                  periods.map(({ year, month }, pi) => {
+                    const pk = year * 100 + month;
+                    return [pk, evaluator.evalCell(pi * 2 + 1, rowIdx)];
+                  }),
+                ) as Record<number, CellResult>;
                 return (
                   <CustomRowComp
                     key={row.id}
@@ -701,8 +756,10 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     rowNumber={rowIdx + 1}
                     periods={periods}
                     khResults={khResults}
+                    ttResults={ttResults}
                     onLabelChange={(label) => updateCustomRow(row.id, { label })}
-                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, text)}
+                    onCommitCell={(periodKey, text) => setCell(row.id, periodKey, 0, text)}
+                    onCommitTtCell={(periodKey, text) => setCell(row.id, periodKey, 1, text)}
                     onRemove={() => removeRow(row.id)}
                   />
                 );
@@ -720,7 +777,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     rowNumber={rowIdx + 1}
                     periods={periods}
                     amounts={formulaAmounts}
-                    otherRows={rows.filter((r) => r.id !== row.id && r.rowType !== "formula")}
+                    otherRows={rows.filter((r) => r.id !== row.id)}
                     onUpdate={(patch) => updateFormulaRow(row.id, patch)}
                     onRemove={() => removeRow(row.id)}
                   />
@@ -859,12 +916,14 @@ type CustomRowProps = {
   rowNumber: number;
   periods: Period[];
   khResults: Record<number, CellResult>;
+  ttResults: Record<number, CellResult>;
   onLabelChange: (label: string) => void;
   onCommitCell: (periodKey: number, text: string) => void;
+  onCommitTtCell: (periodKey: number, text: string) => void;
   onRemove: () => void;
 };
 
-function CustomRowComp({ row, rowNumber, periods, khResults, onLabelChange, onCommitCell, onRemove }: CustomRowProps) {
+function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelChange, onCommitCell, onCommitTtCell, onRemove }: CustomRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -887,20 +946,35 @@ function CustomRowComp({ row, rowNumber, periods, khResults, onLabelChange, onCo
       </td>
       {periods.map(({ year, month }) => {
         const pk = year * 100 + month;
-        const result = khResults[pk] ?? { value: null, error: null };
+        const khResult = khResults[pk] ?? { value: null, error: null };
+        const ttResult = ttResults[pk] ?? { value: null, error: null };
+        const kh = khResult.value ?? 0;
+        const tt = ttResult.value ?? 0;
+        const cl = tt - kh;
         return (
           <Fragment key={pk}>
             <td className="forecast-cell-kh">
               <KhCell
                 formula={row.formulas[pk]}
                 amount={row.amounts[pk] ?? 0}
-                result={result}
+                result={khResult}
                 onCommit={(text) => onCommitCell(pk, text)}
               />
             </td>
-            <td className="forecast-cell-tt" style={{ color: "#ccc" }}>–</td>
-            <td className="forecast-cell-cl"></td>
-            <td className="forecast-cell-pct"></td>
+            <td className="forecast-cell-tt">
+              <KhCell
+                formula={row.actualFormulas[pk]}
+                amount={row.actuals[pk] ?? 0}
+                result={ttResult}
+                onCommit={(text) => onCommitTtCell(pk, text)}
+              />
+            </td>
+            <td className={`forecast-cell-cl${cl > 0 ? " forecast-variance-pos" : cl < 0 ? " forecast-variance-neg" : ""}`}>
+              {fmtVariance(cl)}
+            </td>
+            <td className={`forecast-cell-pct${cl > 0 ? " forecast-variance-pos" : cl < 0 ? " forecast-variance-neg" : ""}`}>
+              {fmtPct(tt, kh)}
+            </td>
           </Fragment>
         );
       })}

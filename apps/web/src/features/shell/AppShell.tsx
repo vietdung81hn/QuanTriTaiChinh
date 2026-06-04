@@ -10,7 +10,7 @@ import {
   FileText,
   HelpCircle,
   Key,
-  LayoutList,
+  Landmark,
   LineChart,
   LogOut,
   PieChart,
@@ -35,6 +35,7 @@ const REPORT_BY_PATH: { prefix: string; report: string }[] = [
   { prefix: "/debt", report: "debt" },
   { prefix: "/du-bao", report: "forecast" },
   { prefix: "/phan-tich", report: "financial" },
+  { prefix: "/bao-cao-tai-chinh", report: "financial_statements" },
   { prefix: "/marketing", report: "marketing" },
 ];
 
@@ -52,21 +53,14 @@ const KINH_DOANH: NavItem[] = [
   { to: "/debt", label: "Công Nợ", icon: <FileText size={15} />, match: "/debt" },
   { to: "/du-bao", label: "Dự báo dòng tiền", icon: <BarChart2 size={15} />, match: "/du-bao" },
   { to: "/phan-tich", label: "Phân tích tài chính", icon: <LineChart size={15} />, match: "/phan-tich" },
+  {
+    to: "/bao-cao-tai-chinh",
+    label: "Báo cáo tài chính",
+    icon: <Landmark size={15} />,
+    match: "/bao-cao-tai-chinh",
+    requiredAny: ["financial_statements.view"],
+  },
   { to: "/marketing", label: "Marketing Analytics", icon: <PieChart size={15} />, match: "/marketing" },
-  {
-    to: "/bao-cao",
-    label: "Báo cáo theo mẫu",
-    icon: <FileText size={15} />,
-    match: "/bao-cao",
-    requiredAny: ["report_builder.view"],
-  },
-  {
-    to: "/bao-cao/builder",
-    label: "Quản lý mẫu",
-    icon: <LayoutList size={15} />,
-    match: "/bao-cao/builder",
-    requiredAny: ["report_builder.edit", "admin.reports.manage"],
-  },
 ];
 
 const QUAN_TRI: NavItem[] = [
@@ -209,8 +203,8 @@ export function AppShell({ user, onLogout, children }: Props) {
   const isDebt = path.startsWith("/debt");
   const isForecast = path.startsWith("/du-bao");
   const isFinancial = path.startsWith("/phan-tich");
+  const isFinancialStatements = path.startsWith("/bao-cao-tai-chinh");
   const isMarketing = path.startsWith("/marketing");
-  const isBaoCao = path.startsWith("/bao-cao");
   const isUsers = path.startsWith("/users");
   const isCauHinh = path.startsWith("/cau-hinh");
   const isUserGuide = path.startsWith("/huong-dan");
@@ -375,9 +369,9 @@ export function AppShell({ user, onLogout, children }: Props) {
       <main className="content">
         <TenantContext.Provider value={confirmedTenant}>
         <PageContext.Provider value={{ context: pageCtx, setContext: setPageCtx, charts, registerChart, unregisterChart }}>
-        {isUserGuide || isBaoCao ? (
+        {isUserGuide ? (
           children
-        ) : (isCashflow || isDebt || isForecast || isFinancial || isMarketing) ? (
+        ) : (isCashflow || isDebt || isForecast || isFinancial || isFinancialStatements || isMarketing) ? (
           user.is_internal_admin && !confirmedTenant ? (
             <div className="tenant-prompt">Vui lòng chọn tenant trong sidebar để xem dữ liệu.</div>
           ) : (

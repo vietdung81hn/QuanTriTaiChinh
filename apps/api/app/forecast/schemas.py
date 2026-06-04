@@ -49,6 +49,8 @@ class ForecastCustomRowOut(BaseModel):
     label: str
     amounts: dict[int, Decimal] = {}
     formulas: dict[int, str] = {}
+    actuals: dict[int, Decimal] = {}          # period_key → manual TT value
+    actual_formulas: dict[int, str] = {}      # period_key → Excel formula for TT cell
 
 
 ForecastRowOut = Annotated[
@@ -103,6 +105,8 @@ class ForecastCustomRowIn(BaseModel):
     label: str
     amounts: dict[int, Decimal] = {}
     formulas: dict[int, str] = {}
+    actuals: dict[int, Decimal] = {}          # period_key → manual TT value
+    actual_formulas: dict[int, str] = {}      # period_key → Excel formula for TT cell
 
 
 ForecastRowIn = Annotated[

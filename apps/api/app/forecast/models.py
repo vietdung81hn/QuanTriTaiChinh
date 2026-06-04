@@ -33,3 +33,7 @@ class ForecastPlanAmount(UuidPkMixin, Base):
     planned_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
     # Excel-style formula (e.g. "=A1-A2"); when set, planned_amount is the cached value.
     formula: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Manual TT (actual) value for custom rows (data rows pull TT from SQL Server instead).
+    actual_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Excel-style formula for the TT cell; when set, actual_amount is the cached value.
+    actual_formula: Mapped[str | None] = mapped_column(Text, nullable=True)

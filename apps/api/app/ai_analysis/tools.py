@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any, Callable
 
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai_analysis.providers.base import ToolSpec
@@ -13,6 +14,8 @@ from app.cashflow.schemas import CashflowFilter
 from app.core.errors import AppError
 from app.debt import datasets as dd
 from app.debt.schemas import DebtFilter
+from app.financial import compute
+from app.financial.models import FinancialPlan, FinancialPlanRow
 
 # Item-level tools are capped so a single tool call can never dump an unbounded
 # number of rows into the LLM context.
@@ -74,6 +77,42 @@ def _debt_items(conn, db, tid, args):  # noqa: ANN001
     payload["page_size"] = min(int(payload.get("page_size", MAX_ITEM_ROWS)), MAX_ITEM_ROWS)
     payload.setdefault("page", 1)
     return _dump(dd.get_debt_items(conn, DebtFilter(**payload), {}))
+
+
+def _financial_config_audit(conn, db, tid, args):  # noqa: ANN001
+    """Read the P&L data-row account mappings for a year + their real GL debit/credit
+    (broken down by corresponding account) so the AI can rà soát side/sign config."""
+    year = int(args.get("year") or _today_year())
+    plan = db.scalar(select(FinancialPlan).where(FinancialPlan.year == year))
+    if plan is None:
+        return {"year": year, "found": False}
+
+    rows = db.scalars(
+        select(FinancialPlanRow)
+        .where(FinancialPlanRow.plan_id == plan.id)
+        .order_by(FinancialPlanRow.sort_order)
+    ).all()
+
+    data_rows = []
+    for r in rows:
+        if r.row_type != "data" or not r.account_config:
+            continue
+        data_rows.append(
+            {
+                "name": r.name,
+                "flow_type": r.flow_type,
+                "cost_type": r.cost_type,
+                "accounts": [compute.audit_account(conn, item, year) for item in r.account_config],
+            }
+        )
+
+    formulas = [
+        {"name": r.name, "formula": r.formula}
+        for r in rows
+        if r.row_type == "formula" and r.formula
+    ]
+
+    return {"year": year, "found": True, "rows": data_rows, "formulas": formulas}
 
 
 @dataclass(frozen=True)
@@ -187,6 +226,18 @@ _TOOLS: dict[str, ToolDef] = {
             ),
         ),
         _debt_items,
+    ),
+    "financial_config_audit": ToolDef(
+        ToolSpec(
+            name="financial_config_audit",
+            description=(
+                "Đọc cấu hình các dòng chỉ tiêu P&L (tài khoản, chiều Nợ/Có/Thuần, dấu ±) của một năm "
+                "kèm số Phát sinh Nợ/Có thực tế theo từng tài khoản đối ứng — dùng để rà soát/kiểm tra "
+                "cấu hình chỉ tiêu xem chọn chiều và dấu đã đúng bản chất tài khoản chưa."
+            ),
+            parameters=_obj({"year": _YEAR}),
+        ),
+        _financial_config_audit,
     ),
 }
 

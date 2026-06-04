@@ -63,6 +63,8 @@ export type SavePlanPayload = {
         label: string;
         amounts: Record<number, number>;
         formulas: Record<number, string>;
+        actuals: Record<number, number>; // period_key → manual TT value
+        actual_formulas: Record<number, string>; // period_key → Excel formula for TT cell
       }
   >;
 };

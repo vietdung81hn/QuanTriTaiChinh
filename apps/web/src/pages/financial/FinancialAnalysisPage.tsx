@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTenant } from "../../lib/TenantContext";
+import { useSetPageContext } from "../../lib/PageContext";
 import { fetchPlans } from "./api";
 import { BreakEvenTab } from "./BreakEvenTab";
 import { PLDashboardTab } from "./PLDashboardTab";
@@ -15,6 +16,9 @@ export function FinancialAnalysisPage() {
   const [activeTab, setActiveTab] = useState<Tab>("pl");
   const [year, setYear] = useState(CURRENT_YEAR);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+
+  // Tell the AI assistant which report + năm is on screen (drives the audit quick-action).
+  useSetPageContext({ report: "financial", year }, [year]);
 
   // Load plan list to get activePlanId for current year
   useEffect(() => {

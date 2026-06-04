@@ -27,6 +27,7 @@ const TOOL_LABELS: Record<string, string> = {
   debt_by_customer: "công nợ theo khách hàng",
   debt_by_supplier: "công nợ theo nhà cung cấp",
   debt_items: "chi tiết chứng từ công nợ",
+  financial_config_audit: "kiểm tra cấu hình chỉ tiêu",
 };
 
 const STORAGE_KEY = "ai-drawer-width";
@@ -116,10 +117,10 @@ export function AIDrawer({ open, onClose, tenantId, pageContext }: Props) {
     });
   }
 
-  async function send() {
-    const text = input.trim();
+  async function send(textArg?: string) {
+    const text = (textArg ?? input).trim();
     if (!text || streaming) return;
-    setInput("");
+    if (textArg === undefined) setInput("");
     setMessages((prev) => [
       ...prev,
       { role: "user", content: text },
@@ -256,7 +257,7 @@ export function AIDrawer({ open, onClose, tenantId, pageContext }: Props) {
                 }
               }}
             />
-            <button className="ai-send-btn" disabled={streaming || !input.trim()} onClick={send}>
+            <button className="ai-send-btn" disabled={streaming || !input.trim()} onClick={() => send()}>
               {streaming ? <Loader2 size={16} className="ai-spin" /> : <Send size={16} />}
             </button>
           </div>
