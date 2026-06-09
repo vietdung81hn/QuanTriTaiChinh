@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Plus, Trash2 } from "lucide-react";
 
-import type { AccountConfigItem, AccountInfo, CostType, DataRow, ExpenseItemInfo, FinancialRow, FormulaRow, HeaderRow, RowFormat } from "../../../types/financial";
-import { fetchExpenseItemTree, searchAccounts } from "../api";
+import type { AccountConfigItem, AccountInfo, CorrespondingAccountInfo, CostType, DataRow, ExpenseItemInfo, FinancialRow, FormulaRow, HeaderRow, RowFormat } from "../../../types/financial";
+import { fetchCorrespondingAccounts, fetchExpenseItemTree, searchAccounts } from "../api";
 
 type Props = {
   row: FinancialRow;
   allRows: FinancialRow[];
+  year: number;
   tenantId?: string;
   onClose: () => void;
   onSave: (updated: FinancialRow) => void;
 };
 
-export function RowConfigPanel({ row, allRows, tenantId, onClose, onSave }: Props) {
+const CLOSING_RE = /^(911|421)/;
+const corrKey = (acc: AccountConfigItem) => `${acc.account_code}|${acc.include_children ? 1 : 0}`;
+
+export function RowConfigPanel({ row, allRows, year, tenantId, onClose, onSave }: Props) {
   const [name, setName] = useState(row.name);
 
   // Data row state
@@ -28,6 +32,10 @@ export function RowConfigPanel({ row, allRows, tenantId, onClose, onSave }: Prop
   const [expenseTree, setExpenseTree] = useState<ExpenseItemInfo[]>([]);
   const expenseFlat = flattenExpenseTree(expenseTree);
   const expenseById = new Map(expenseTree.map((e) => [e.id, e] as const));
+
+  // Corresponding accounts per (account_code, include_children) — for the exclude filter
+  const [corrByKey, setCorrByKey] = useState<Record<string, CorrespondingAccountInfo[]>>({});
+  const corrLoaded = useRef<Set<string>>(new Set());
 
   // Format state (all row types)
   const [fmt, setFmt] = useState<RowFormat>(row.format ?? {});
@@ -85,11 +93,28 @@ export function RowConfigPanel({ row, allRows, tenantId, onClose, onSave }: Prop
     return () => { cancelled = true; };
   }, [row.rowType, tenantId]);
 
+  // Lazily load the corresponding-account list for each configured account.
+  // No cancel-on-cleanup flag: combined with the corrLoaded ref guard, React 18
+  // StrictMode's setup→cleanup→setup would cancel the only fetch and never retry,
+  // leaving the value stuck at "loading". setState after unmount is harmless here.
+  useEffect(() => {
+    if (row.rowType !== "data") return;
+    for (const acc of accountConfig) {
+      if (!acc.account_code) continue;
+      const key = corrKey(acc);
+      if (corrLoaded.current.has(key)) continue;
+      corrLoaded.current.add(key);
+      fetchCorrespondingAccounts(acc.account_code, year, !!acc.include_children, tenantId)
+        .then((items) => setCorrByKey((prev) => ({ ...prev, [key]: items })))
+        .catch(() => { corrLoaded.current.delete(key); setCorrByKey((prev) => ({ ...prev, [key]: [] })); });
+    }
+  }, [accountConfig, year, tenantId, row.rowType]);
+
   function addAccount(code: string) {
     const trimmed = code.trim();
     if (!trimmed) return;
     if (accountConfig.find((a) => a.account_code === trimmed)) return;
-    setAccountConfig((prev) => [...prev, { account_code: trimmed, side: "credit", sign: 1, expense_item_id: null, expense_item_name: null, include_children: false }]);
+    setAccountConfig((prev) => [...prev, { account_code: trimmed, side: "credit", sign: 1, expense_item_id: null, expense_item_name: null, include_children: false, exclude_corr: [] }]);
     setSearchQ("");
     setSearchResults([]);
   }
@@ -304,6 +329,56 @@ export function RowConfigPanel({ row, allRows, tenantId, onClose, onSave }: Prop
                           ))}
                         </select>
                       </div>
+                      {(() => {
+                        const corrs = corrByKey[corrKey(acc)];
+                        const excluded = acc.exclude_corr ?? [];
+                        const closing = (corrs ?? []).filter((c) => CLOSING_RE.test(c.corr_account)).map((c) => c.corr_account);
+                        const canExcludeClosing = closing.some((c) => !excluded.includes(c));
+                        return (
+                          <div className="pl-acc-row" style={{ paddingLeft: 8, flexWrap: "wrap", gap: 4 }}>
+                            <span className="pl-sub-label">Loại trừ ĐƯ</span>
+                            {corrs === undefined && <span className="pl-search-hint">Đang tải…</span>}
+                            {corrs && corrs.length === 0 && <span className="pl-search-hint">Không có đối ứng</span>}
+                            {(corrs ?? []).map((c) => {
+                              const on = excluded.includes(c.corr_account);
+                              const isClosing = CLOSING_RE.test(c.corr_account);
+                              return (
+                                <button
+                                  key={c.corr_account}
+                                  type="button"
+                                  onClick={() => updateAccount(idx, {
+                                    exclude_corr: on
+                                      ? excluded.filter((x) => x !== c.corr_account)
+                                      : [...excluded, c.corr_account],
+                                  })}
+                                  title={isClosing ? "Bút toán kết chuyển" : "Tài khoản đối ứng"}
+                                  style={{
+                                    height: 24, padding: "0 8px", fontSize: 11, fontWeight: 600,
+                                    border: `1px solid ${on ? "#b91c1c" : "#d0dae4"}`,
+                                    background: on ? "#fee2e2" : "#f7f9fb",
+                                    color: on ? "#b91c1c" : "#6b7a87",
+                                    borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {on ? "✕ " : ""}{c.corr_account}{isClosing ? " ⟳" : ""}
+                                </button>
+                              );
+                            })}
+                            {canExcludeClosing && (
+                              <button
+                                type="button"
+                                onClick={() => updateAccount(idx, { exclude_corr: Array.from(new Set([...excluded, ...closing])) })}
+                                title="Loại trừ các bút toán kết chuyển (911/421)"
+                                style={{
+                                  height: 24, padding: "0 8px", fontSize: 11, fontWeight: 600,
+                                  border: "1px solid #126c57", background: "#e8f8f0", color: "#126c57",
+                                  borderRadius: 5, cursor: "pointer", whiteSpace: "nowrap",
+                                }}
+                              >Loại kết chuyển</button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

@@ -113,7 +113,9 @@ function varianceClass(tt: number, kh: number): string {
 }
 
 function parseMoney(s: string): number {
-  return parseFloat(s.replace(/[^\d.-]/g, "")) || 0;
+  // vi-VN format: "." là phân cách hàng nghìn, "," là phân cách thập phân.
+  const cleaned = s.replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", ".");
+  return parseFloat(cleaned) || 0;
 }
 
 /** KH cell: focus shows editable formula/number, blur shows computed value or error. */
@@ -181,8 +183,9 @@ function SortableRow({ row, rowNumber, rowIndex, evaluator, onSetCell, onDelete,
             <button className="pl-icon-btn pl-icon-btn--del" onClick={() => onDelete(row.id)} title="Xóa"><Trash2 size={13} /></button>
           </div>
         </td>
+        <td colSpan={4} className="pl-cell pl-cell--header-span pl-cell--total pl-mstart" />
         {MONTHS.map((m) => (
-          <td key={m} colSpan={4} className="pl-cell pl-cell--header-span" />
+          <td key={m} colSpan={4} className="pl-cell pl-cell--header-span pl-mstart" />
         ))}
       </tr>
     );
@@ -214,6 +217,18 @@ function SortableRow({ row, rowNumber, rowIndex, evaluator, onSetCell, onDelete,
             <button className="pl-icon-btn pl-icon-btn--del" onClick={() => onDelete(row.id)} title="Xóa"><Trash2 size={13} /></button>
           </div>
         </td>
+        {(() => {
+          const totalKh = MONTHS.reduce((s, _m, mi) => s + (evaluator.evalCell(mi * 2, rowIndex).value ?? 0), 0);
+          const totalTt = MONTHS.reduce((s, m) => s + (row.actual[m] ?? 0), 0);
+          return (
+            <>
+              <td className="pl-cell pl-cell--kh pl-cell--readonly pl-cell--total">{fmt(totalKh)}</td>
+              <td className="pl-cell pl-cell--tt pl-cell--total">{fmt(totalTt)}</td>
+              <td className={`pl-cell pl-cell--cl pl-cell--total ${varianceClass(totalTt, totalKh)}`}>{fmtVariance(totalTt, totalKh)}</td>
+              <td className={`pl-cell pl-cell--pct pl-cell--total ${varianceClass(totalTt, totalKh)}`}>{fmtPct(totalTt, totalKh)}</td>
+            </>
+          );
+        })()}
         {MONTHS.map((m, mi) => {
           const result = evaluator.evalCell(mi * 2, rowIndex);
           const kh = result.value ?? 0;
@@ -264,6 +279,18 @@ function SortableRow({ row, rowNumber, rowIndex, evaluator, onSetCell, onDelete,
           <button className="pl-icon-btn pl-icon-btn--del" onClick={() => onDelete(row.id)} title="Xóa"><Trash2 size={13} /></button>
         </div>
       </td>
+      {(() => {
+        const totalKh = MONTHS.reduce((s, m) => s + (row.plan[m] ?? 0), 0);
+        const totalTt = MONTHS.reduce((s, m) => s + (row.actual[m] ?? 0), 0);
+        return (
+          <>
+            <td className="pl-cell pl-cell--kh pl-cell--readonly pl-cell--total">{fmt(totalKh)}</td>
+            <td className="pl-cell pl-cell--tt pl-cell--total">{fmt(totalTt)}</td>
+            <td className={`pl-cell pl-cell--cl pl-cell--total ${varianceClass(totalTt, totalKh)}`}>{fmtVariance(totalTt, totalKh)}</td>
+            <td className={`pl-cell pl-cell--pct pl-cell--total ${varianceClass(totalTt, totalKh)}`}>{fmtPct(totalTt, totalKh)}</td>
+          </>
+        );
+      })()}
       {MONTHS.map((m) => {
         const kh = row.plan[m] ?? 0;
         const tt = row.actual[m] ?? 0;
@@ -503,11 +530,15 @@ export function PLForecastTab({ year, tenantId, onPlanChange }: Props) {
               <tr>
                 <th className="pl-gutter" rowSpan={3}>#</th>
                 <th className="pl-th pl-th--name" rowSpan={3}>Chỉ tiêu</th>
+                <th className="pl-th pl-th--month pl-th--total" colSpan={4}>Cả năm</th>
                 {MONTHS.map((m) => (
                   <th key={m} className="pl-th pl-th--month" colSpan={4}>T{m}</th>
                 ))}
               </tr>
               <tr>
+                {(["KH", "TT", "CL", "%"] as const).map((col) => (
+                  <th key={`total-${col}`} className={`pl-th pl-th--sub pl-th--total pl-th--${col.toLowerCase()}`}>{col}</th>
+                ))}
                 {MONTHS.map((m) =>
                   (["KH", "TT", "CL", "%"] as const).map((col) => (
                     <th key={`${m}-${col}`} className={`pl-th pl-th--sub pl-th--${col.toLowerCase()}`}>{col}</th>
@@ -515,9 +546,13 @@ export function PLForecastTab({ year, tenantId, onPlanChange }: Props) {
                 )}
               </tr>
               <tr>
+                <th className="pl-th forecast-col-letter pl-th--total pl-mstart"></th>
+                <th className="pl-th forecast-col-letter pl-th--total"></th>
+                <th className="pl-th forecast-col-letter pl-th--total"></th>
+                <th className="pl-th forecast-col-letter pl-th--total"></th>
                 {MONTHS.map((_, mi) => (
                   <Fragment key={mi}>
-                    <th className="pl-th forecast-col-letter">{colToLetter(mi * 2)}</th>
+                    <th className="pl-th forecast-col-letter pl-mstart">{colToLetter(mi * 2)}</th>
                     <th className="pl-th forecast-col-letter">{colToLetter(mi * 2 + 1)}</th>
                     <th className="pl-th forecast-col-letter"></th>
                     <th className="pl-th forecast-col-letter"></th>
@@ -529,7 +564,7 @@ export function PLForecastTab({ year, tenantId, onPlanChange }: Props) {
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td className="pl-empty" colSpan={2 + 12 * 4}>
+                    <td className="pl-empty" colSpan={2 + 13 * 4}>
                       Chưa có hàng nào — nhấn "Thêm hàng" để bắt đầu
                     </td>
                   </tr>
@@ -558,6 +593,7 @@ export function PLForecastTab({ year, tenantId, onPlanChange }: Props) {
         <RowConfigPanel
           row={configRow}
           allRows={rows}
+          year={year}
           tenantId={tenantId}
           onClose={() => setConfigRowId(null)}
           onSave={applyRowConfig}

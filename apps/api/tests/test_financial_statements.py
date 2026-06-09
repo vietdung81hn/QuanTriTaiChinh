@@ -1,15 +1,27 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.financial_statements import ratios as ratios_mod
 from app.financial_statements import routes
 from app.financial_statements import sqlserver
-from app.financial_statements.schemas import FinancialStatementCode, FinancialStatementFilters
+from app.financial_statements.models import FinancialStatementRatioInput
+from app.financial_statements.schemas import (
+    FinancialStatementCode,
+    FinancialStatementFilters,
+    FinancialStatementReport,
+    FinancialStatementRow,
+    FinancialStatementSource,
+    HiddenRowsIn,
+    RatioInputsIn,
+)
 from app.users.models import User
 
 
@@ -20,6 +32,7 @@ class _Cursor:
         self.error = error
         self.executed_sql = None
         self.executed_params = None
+        self.closed = False
 
     def execute(self, sql, params):
         self.executed_sql = sql
@@ -30,6 +43,9 @@ class _Cursor:
 
     def fetchall(self):
         return self._rows
+
+    def close(self):
+        self.closed = True
 
 
 class _Conn:
@@ -195,6 +211,24 @@ def test_permission_error_is_classified_without_raw_sql_detail():
     assert "Proc_X" not in exc_info.value.message
 
 
+def test_execute_rows_closes_cursor_on_success():
+    cursor = _Cursor(rows=[("x",)], columns=["col"])
+
+    rows = sqlserver._execute_rows(_Conn(cursor), "SELECT 1", ())
+
+    assert rows == [{"col": "x"}]
+    assert cursor.closed is True
+
+
+def test_execute_rows_closes_cursor_on_error():
+    cursor = _Cursor(error=Exception("boom"))
+
+    with pytest.raises(AppError):
+        sqlserver._execute_rows(_Conn(cursor), "SELECT 1", ())
+
+    assert cursor.closed is True
+
+
 def test_get_tid_uses_actor_tenant_for_regular_user():
     tenant_id = uuid4()
     actor = User(
@@ -223,6 +257,233 @@ def test_get_tid_requires_explicit_tenant_for_internal_admin():
         routes._get_tid(actor=actor, db=object())
 
     assert exc_info.value.code == "tenant_context_required"
+
+
+def _set_ctx(db: Session, tid: UUID) -> None:
+    db.execute(text("SELECT set_config('app.tenant_id', :tid, false)"), {"tid": str(tid)})
+
+
+def _seed_tenant(db: Session, tid: UUID) -> None:
+    db.execute(text("SELECT set_config('app.tenant_id', '', false)"))
+    db.execute(
+        text("INSERT INTO tenants (id, name, slug, status) VALUES (:id, 'T', :slug, 'active')"),
+        {"id": str(tid), "slug": f"t-{tid.hex[:8]}"},
+    )
+    db.commit()
+    _set_ctx(db, tid)
+
+
+def _seed_permission(db: Session, key: str) -> None:
+    db.execute(
+        text(
+            "INSERT INTO permissions (id, key, description)"
+            " VALUES (uuid_generate_v4(), :key, 'x') ON CONFLICT (key) DO NOTHING"
+        ),
+        {"key": key},
+    )
+    db.commit()
+
+
+def _internal_admin() -> User:
+    return User(
+        id=uuid4(),
+        tenant_id=None,
+        email=f"admin-{uuid4().hex[:8]}@example.com",
+        full_name="Admin",
+        password_hash="x",
+        is_internal_admin=True,
+    )
+
+
+def test_hidden_rows_round_trip_and_full_replace(db_session: Session):
+    tenant_id = uuid4()
+    _seed_tenant(db_session, tenant_id)
+    _seed_permission(db_session, "financial_statements.manage_hidden_rows")
+    _seed_permission(db_session, "financial_statements.view")
+    admin = _internal_admin()
+    code = FinancialStatementCode.B01A_DNN
+
+    out = routes.set_hidden_rows(code, HiddenRowsIn(row_keys=["a", "b", "b"]), db=db_session, actor=admin, tid=tenant_id)
+    assert sorted(out.row_keys) == ["a", "b"]  # de-duplicated
+
+    got = routes.get_hidden_rows(code, db=db_session, actor=admin, tid=tenant_id)
+    assert sorted(got.row_keys) == ["a", "b"]
+
+    # Full-replace overwrites the previous set.
+    routes.set_hidden_rows(code, HiddenRowsIn(row_keys=["c"]), db=db_session, actor=admin, tid=tenant_id)
+    again = routes.get_hidden_rows(code, db=db_session, actor=admin, tid=tenant_id)
+    assert again.row_keys == ["c"]
+
+    # A different report code is independent.
+    other = routes.get_hidden_rows(FinancialStatementCode.B02_DNN, db=db_session, actor=admin, tid=tenant_id)
+    assert other.row_keys == []
+
+
+def test_hidden_rows_isolated_per_tenant(db_session: Session):
+    tenant_a = uuid4()
+    tenant_b = uuid4()
+    _seed_tenant(db_session, tenant_a)
+    _seed_tenant(db_session, tenant_b)
+    _seed_permission(db_session, "financial_statements.manage_hidden_rows")
+    _seed_permission(db_session, "financial_statements.view")
+    admin = _internal_admin()
+    code = FinancialStatementCode.B01A_DNN
+
+    _set_ctx(db_session, tenant_a)
+    routes.set_hidden_rows(code, HiddenRowsIn(row_keys=["a"]), db=db_session, actor=admin, tid=tenant_a)
+
+    _set_ctx(db_session, tenant_b)
+    got_b = routes.get_hidden_rows(code, db=db_session, actor=admin, tid=tenant_b)
+    assert got_b.row_keys == []
+
+
+def _ratio_report(code: FinancialStatementCode, rows: list[tuple[str, dict]]) -> FinancialStatementReport:
+    return FinancialStatementReport(
+        report_code=code,
+        title="t",
+        subtitle="s",
+        columns=[],
+        rows=[
+            FinancialStatementRow(key=f"{code.value}-{c}", kind="detail", level=0, label="", code=c, values=v)
+            for c, v in rows
+        ],
+        source=FinancialStatementSource(procedure="p", generated_at=datetime.now(timezone.utc)),
+    )
+
+
+def test_compute_period_representative_ratios():
+    b01a = _ratio_report(
+        FinancialStatementCode.B01A_DNN,
+        [
+            ("100", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("800")}),
+            ("110", {"ending_amount": Decimal("100"), "beginning_amount": Decimal("100")}),
+            ("120", {"ending_amount": Decimal("50"), "beginning_amount": Decimal("50")}),
+            ("140", {"ending_amount": Decimal("200"), "beginning_amount": Decimal("200")}),
+            ("130", {"ending_amount": Decimal("400"), "beginning_amount": Decimal("200")}),
+            ("270", {"ending_amount": Decimal("2000"), "beginning_amount": Decimal("2000")}),
+            ("300", {"ending_amount": Decimal("700"), "beginning_amount": Decimal("700")}),
+            ("310", {"ending_amount": Decimal("500"), "beginning_amount": Decimal("500")}),
+            ("311", {"ending_amount": Decimal("300"), "beginning_amount": Decimal("100")}),
+            ("400", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("1000")}),
+            ("411a", {"ending_amount": Decimal("1000000"), "beginning_amount": Decimal("1000000")}),
+            ("440", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("1000")}),
+        ],
+    )
+    b02 = _ratio_report(
+        FinancialStatementCode.B02_DNN,
+        [
+            ("10", {"current_year": Decimal("1200")}),
+            ("11", {"current_year": Decimal("600")}),
+            ("20", {"current_year": Decimal("600")}),
+            ("23", {"current_year": Decimal("30")}),
+            ("50", {"current_year": Decimal("300")}),
+            ("60", {"current_year": Decimal("120")}),
+        ],
+    )
+
+    r = ratios_mod.compute_period(b01a, b02, days=365, manual={"price": Decimal("240")})
+
+    assert r["current_ratio"] == Decimal("1000") / Decimal("500")  # 2.0
+    assert r["quick_ratio"] == (Decimal("1000") - Decimal("200")) / Decimal("500")  # 1.6
+    assert r["dar"] == Decimal("700") / Decimal("1000")  # 0.7
+    assert r["receivable_turnover"] == Decimal("1200") / Decimal("300")  # avg(200,400)=300 -> 4
+    assert r["ros"] == Decimal("120") / Decimal("1200")  # 0.1
+    assert r["shares"] == Decimal("100")  # 1,000,000 / 10,000
+    assert r["eps"] == Decimal("120") / Decimal("100")  # 1.2
+    assert r["pe"] == Decimal("240") / (Decimal("120") / Decimal("100"))  # 200
+
+
+def test_compute_period_zero_denominator_returns_none():
+    b01a = _ratio_report(
+        FinancialStatementCode.B01A_DNN,
+        [("100", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("1000")})],
+    )  # no code 310 -> current liabilities 0
+    b02 = _ratio_report(FinancialStatementCode.B02_DNN, [])
+    r = ratios_mod.compute_period(b01a, b02, days=365, manual={})
+    assert r["current_ratio"] is None
+    assert r["tie"] is None  # interest expense (23) missing -> 0 denom
+
+
+def test_ratio_inputs_round_trip_and_filtering(db_session: Session):
+    tenant_id = uuid4()
+    _seed_tenant(db_session, tenant_id)
+    _seed_permission(db_session, "financial_statements.edit_ratio_inputs")
+    admin = _internal_admin()
+
+    out = routes.set_ratio_inputs(
+        RatioInputsIn(year=2026, period_key="m01", values={"price": Decimal("12345"), "bogus": Decimal("1")}),
+        db=db_session,
+        actor=admin,
+        tid=tenant_id,
+    )
+    assert out.values == {"price": Decimal("12345")}  # unknown metric filtered out
+
+    stored = db_session.scalars(
+        select(FinancialStatementRatioInput.value)
+        .where(FinancialStatementRatioInput.tenant_id == tenant_id)
+        .where(FinancialStatementRatioInput.metric_key == "price")
+    ).all()
+    assert stored == [Decimal("12345.0000")]
+
+    # Overwrite updates the same row.
+    routes.set_ratio_inputs(
+        RatioInputsIn(year=2026, period_key="m01", values={"price": Decimal("999")}),
+        db=db_session,
+        actor=admin,
+        tid=tenant_id,
+    )
+    again = db_session.scalars(
+        select(FinancialStatementRatioInput.value).where(FinancialStatementRatioInput.tenant_id == tenant_id)
+    ).all()
+    assert again == [Decimal("999.0000")]
+
+
+def test_set_ratio_inputs_forbidden_without_edit_permission(db_session: Session):
+    tenant_id = uuid4()
+    _seed_tenant(db_session, tenant_id)
+    _seed_permission(db_session, "financial_statements.view")
+    user = User(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        email="viewer-ratio@example.com",
+        full_name="Viewer",
+        password_hash="x",
+        is_internal_admin=False,
+    )
+
+    with pytest.raises(AppError) as exc_info:
+        routes.set_ratio_inputs(
+            RatioInputsIn(year=2026, period_key="annual", values={"price": Decimal("1")}),
+            db=db_session,
+            actor=user,
+            tid=tenant_id,
+        )
+    assert exc_info.value.code == "forbidden"
+
+
+def test_set_hidden_rows_forbidden_without_manage_permission(db_session: Session):
+    tenant_id = uuid4()
+    _seed_tenant(db_session, tenant_id)
+    _seed_permission(db_session, "financial_statements.view")
+    user = User(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        email="viewer@example.com",
+        full_name="Viewer",
+        password_hash="x",
+        is_internal_admin=False,
+    )
+
+    with pytest.raises(AppError) as exc_info:
+        routes.set_hidden_rows(
+            FinancialStatementCode.B01A_DNN,
+            HiddenRowsIn(row_keys=["a"]),
+            db=db_session,
+            actor=user,
+            tid=tenant_id,
+        )
+
+    assert exc_info.value.code == "forbidden"
 
 
 def test_get_tid_sets_context_for_internal_admin(monkeypatch):

@@ -12,6 +12,7 @@ export type AccountConfigItem = {
   expense_item_id?: string | null;
   expense_item_name?: string | null;
   include_children?: boolean;
+  exclude_corr?: string[];
 };
 
 export type FlowType = "thu" | "chi";
@@ -72,6 +73,12 @@ export type AccountInfo = {
   account_name: string;
 };
 
+export type CorrespondingAccountInfo = {
+  corr_account: string;
+  debit: number;
+  credit: number;
+};
+
 export type ExpenseItemInfo = {
   id: string;
   code: string;
@@ -130,6 +137,7 @@ export type FlowRowSummary = {
 };
 
 export type MonthlyFlowPoint = {
+  year: number;
   month: number;
   thu_plan: number;
   thu_actual: number;
@@ -161,6 +169,7 @@ export type BreakEvenOut = {
   actual_ytd: number;
   status: "achieved" | "not_achieved" | "no_data";
   fc_annual: number;
+  vc_annual: number;
   vc_ratio: number;
   cumulative_monthly: Array<{
     month: number;

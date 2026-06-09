@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,4 +21,13 @@ class TenantDatasource(UuidPkMixin, TimestampMixin, Base):
     trust_server_certificate: Mapped[bool] = mapped_column(Boolean, default=False)
     use_windows_auth: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # 'direct' (default; LAN/Tailscale) connects straight to server_host:port.
+    # 'cloudflare_tunnel' reaches the customer SQL Server through a cloudflared
+    # access-tcp listener on the cf-access broker (see app/devtools/cf_access_broker.py).
+    connection_type: Mapped[str] = mapped_column(Text, default="direct", server_default="direct", nullable=False)
+    tunnel_hostname: Mapped[str | None] = mapped_column(Text)
+    tunnel_local_port: Mapped[int | None] = mapped_column(Integer)
+    tunnel_access_client_id: Mapped[str | None] = mapped_column(Text)
+    tunnel_token_encrypted: Mapped[str | None] = mapped_column(Text)
 

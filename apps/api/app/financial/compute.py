@@ -122,6 +122,7 @@ def fetch_actuals(conn, account_config: list[dict], year: int) -> MonthlyValues:
         sign = Decimal(str(item.get("sign", 1)))
         expense_item_id = item.get("expense_item_id")
         include_children = bool(item.get("include_children"))
+        exclude_corr = [str(c) for c in (item.get("exclude_corr") or []) if str(c).strip()]
         if not code:
             continue
 
@@ -140,6 +141,10 @@ def fetch_actuals(conn, account_config: list[dict], year: int) -> MonthlyValues:
         if expense_item_id:
             sql += " AND ExpenseItemID = ?"
             params.append(expense_item_id)
+        if exclude_corr:
+            placeholders = ", ".join("?" for _ in exclude_corr)
+            sql += f" AND CorrespondingAccountNumber NOT IN ({placeholders})"
+            params.extend(exclude_corr)
         sql += " GROUP BY MONTH(RefDate)"
 
         try:
@@ -249,6 +254,44 @@ def audit_account(conn, item: dict, year: int) -> dict:
             pass
 
     return out
+
+
+def fetch_corresponding_accounts(conn, code: str, year: int, include_children: bool) -> list[dict]:
+    """List the corresponding accounts that appear for an account in a year.
+
+    Returns [{"corr": str, "debit": float, "credit": float}, ...] so the UI can
+    let the user pick which counterparts to exclude (e.g. 911/421 closing entries).
+    """
+    code = str(code or "").strip()
+    if not code or conn is None:
+        return []
+
+    if include_children:
+        acc_clause, acc_param = "AccountNumber LIKE ?", f"{code}%"
+    else:
+        acc_clause, acc_param = "AccountNumber = ?", code
+
+    try:
+        rows = conn.execute(
+            "SELECT CorrespondingAccountNumber AS corr, "
+            "SUM(DebitAmount) AS d, SUM(CreditAmount) AS c "
+            f"FROM GeneralLedger WHERE {acc_clause} AND YEAR(RefDate) = ? "
+            "GROUP BY CorrespondingAccountNumber "
+            "ORDER BY SUM(DebitAmount) + SUM(CreditAmount) DESC",
+            acc_param, year,
+        ).fetchall()
+    except Exception:
+        return []
+
+    return [
+        {
+            "corr": str(r.corr or "").strip(),
+            "debit": float(Decimal(str(r.d or 0))),
+            "credit": float(Decimal(str(r.c or 0))),
+        }
+        for r in rows
+        if str(r.corr or "").strip()
+    ]
 
 
 # ---- Main compute function ----

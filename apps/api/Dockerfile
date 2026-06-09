@@ -14,6 +14,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18 \
     && rm -rf /var/lib/apt/lists/*
 
+# cloudflared binary: used by the cf-access broker to run `cloudflared access tcp`
+# listeners for cloudflare_tunnel datasources (see app/devtools/cf_access_broker.py)
+RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+       -o /usr/local/bin/cloudflared \
+    && chmod +x /usr/local/bin/cloudflared
+
 # Install Python deps first (layer cached unless pyproject.toml changes)
 COPY pyproject.toml .
 RUN pip install --no-cache-dir -e .

@@ -81,6 +81,18 @@ def update_datasource(
     return result
 
 
+@router.post("/{datasource_id}/activate", response_model=DatasourceRead, dependencies=[Depends(verify_csrf)])
+def activate_datasource(
+    datasource_id: UUID,
+    tid: UUID = Depends(_get_tid),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    result = DatasourceService(db).activate(datasource_id, actor, tid)
+    db.commit()
+    return result
+
+
 @router.delete("/{datasource_id}", status_code=204, dependencies=[Depends(verify_csrf)])
 def delete_datasource(
     datasource_id: UUID,

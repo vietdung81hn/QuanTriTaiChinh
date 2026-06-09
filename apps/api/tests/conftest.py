@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.audit import models as _audit_models
 from app.datasources import models as _datasource_models
 from app.debt_plans import models as _debt_plan_models
+from app.financial_statements import models as _fs_models
 from app.mfa import models as _mfa_models
 from app.rbac import models as _rbac_models
 from app.reports import models as _report_models
@@ -51,6 +52,7 @@ _MODEL_REGISTRATION = (
     _audit_models,
     _datasource_models,
     _debt_plan_models,
+    _fs_models,
     _mfa_models,
     _rbac_models,
     _report_models,
@@ -64,6 +66,8 @@ TRUNCATE_TABLES = [
     "mfa_challenges",
     "refresh_tokens",
     "audit_logs",
+    "financial_statement_hidden_rows",
+    "financial_statement_ratio_inputs",
     "report_grid_cells",
     "report_permissions",
     "report_templates",

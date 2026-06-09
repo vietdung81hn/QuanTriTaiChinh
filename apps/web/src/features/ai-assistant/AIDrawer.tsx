@@ -8,6 +8,7 @@ import {
   askAi,
   fetchConversation,
   fetchConversations,
+  fetchSuggestedPrompts,
 } from "./api";
 
 type ChatMsg = {
@@ -28,6 +29,8 @@ const TOOL_LABELS: Record<string, string> = {
   debt_by_supplier: "công nợ theo nhà cung cấp",
   debt_items: "chi tiết chứng từ công nợ",
   financial_config_audit: "kiểm tra cấu hình chỉ tiêu",
+  financial_statement: "báo cáo tài chính",
+  financial_ratios: "chỉ tiêu & tỷ số tài chính",
 };
 
 const STORAGE_KEY = "ai-drawer-width";
@@ -48,6 +51,7 @@ export function AIDrawer({ open, onClose, tenantId, pageContext }: Props) {
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [drawerWidth, setDrawerWidth] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     return saved ? parseInt(saved, 10) : DEFAULT_WIDTH;
@@ -61,6 +65,17 @@ export function AIDrawer({ open, onClose, tenantId, pageContext }: Props) {
   useEffect(() => {
     if (open) loadConversations();
   }, [open, loadConversations]);
+
+  const reportCode = typeof pageContext?.report_code === "string" ? pageContext.report_code : null;
+  useEffect(() => {
+    if (!open || !reportCode) {
+      setSuggestions([]);
+      return;
+    }
+    fetchSuggestedPrompts(reportCode, tenantId)
+      .then((r) => setSuggestions(r.questions))
+      .catch(() => setSuggestions([]));
+  }, [open, reportCode, tenantId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -217,6 +232,15 @@ export function AIDrawer({ open, onClose, tenantId, pageContext }: Props) {
               <div className="ai-empty">
                 <Sparkles size={28} />
                 <p>Hỏi về dòng tiền, công nợ, quỹ… Trợ lý sẽ tự lấy dữ liệu từ báo cáo phù hợp.</p>
+                {suggestions.length > 0 && (
+                  <div className="ai-suggest-row">
+                    {suggestions.map((q) => (
+                      <button key={q} type="button" className="ai-suggest-chip" onClick={() => send(q)}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {messages.map((m, i) => (

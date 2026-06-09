@@ -21,6 +21,7 @@ class ForecastDataRowOut(BaseModel):
     amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned (cached value)
     actuals: dict[int, Decimal]   # period_key (YYYYMM) → actual
     formulas: dict[int, str] = {}  # period_key → Excel formula "=…" for KH cells
+    flow_type: str | None = None
 
 
 class ForecastSumRowOut(BaseModel):
@@ -51,6 +52,7 @@ class ForecastCustomRowOut(BaseModel):
     formulas: dict[int, str] = {}
     actuals: dict[int, Decimal] = {}          # period_key → manual TT value
     actual_formulas: dict[int, str] = {}      # period_key → Excel formula for TT cell
+    flow_type: str | None = None
 
 
 ForecastRowOut = Annotated[
@@ -77,6 +79,7 @@ class ForecastDataRowIn(BaseModel):
     list_item_name: str
     amounts: dict[int, Decimal]   # period_key (YYYYMM) → planned_amount (cached value)
     formulas: dict[int, str] = {}  # period_key → Excel formula "=…" for KH cells
+    flow_type: str | None = None
 
 
 class ForecastSumRowIn(BaseModel):
@@ -107,6 +110,7 @@ class ForecastCustomRowIn(BaseModel):
     formulas: dict[int, str] = {}
     actuals: dict[int, Decimal] = {}          # period_key → manual TT value
     actual_formulas: dict[int, str] = {}      # period_key → Excel formula for TT cell
+    flow_type: str | None = None
 
 
 ForecastRowIn = Annotated[

@@ -49,7 +49,36 @@ vi.mock("../pages/financial-statements/api", () => ({
     report_code: code,
     title: code === "F01-DNN" ? "Bang can doi tai khoan" : "Bao cao tai chinh",
   })),
+  fetchHiddenRows: vi.fn(async () => ({ row_keys: [] })),
+  saveHiddenRows: vi.fn(async (_code: string, rowKeys: string[]) => ({ row_keys: rowKeys })),
+  fetchRatioCatalog: vi.fn(async () => ({
+    items: [
+      { id: "current_ratio", group: "I. Thanh khoản", label: "Tỷ số thanh toán hiện hành", unit: "Lần", benchmark: "> 1", manual: false },
+      { id: "price", group: "V. Giá thị trường", label: "Giá thị trường, P", unit: "Đồng", benchmark: "", manual: true },
+    ],
+  })),
+  // Backend serializes Decimal as a JSON string; mirror that so formatting is exercised.
+  fetchRatioPeriod: vi.fn(async (_year: number, periodKey: string) => ({
+    period_key: periodKey,
+    values: { current_ratio: "1.41", price: null },
+    manual: {},
+  })),
+  saveRatioInputs: vi.fn(async (year: number, periodKey: string, values: Record<string, number>) => ({
+    year,
+    period_key: periodKey,
+    values,
+  })),
 }));
+
+const MOCK_USER = {
+  id: "user-1",
+  tenant_id: "tenant-1",
+  email: "user@example.com",
+  full_name: "Test User",
+  is_internal_admin: false,
+  is_tenant_admin: false,
+  permissions: [] as string[],
+};
 
 const REPORT: FinancialStatementReport = {
   report_code: "B02-DNN",
@@ -124,7 +153,7 @@ describe("FinancialStatementGrid", () => {
 
 describe("FinancialStatementsPage", () => {
   it("renders four tabs and loads default report", async () => {
-    renderWithQuery(<FinancialStatementsPage />);
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
 
     expect(screen.getByRole("tab", { name: "B01a-DNN" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "B02-DNN" })).toBeInTheDocument();
@@ -135,7 +164,7 @@ describe("FinancialStatementsPage", () => {
 
   it("switches active report tab", async () => {
     const api = await import("../pages/financial-statements/api");
-    renderWithQuery(<FinancialStatementsPage />);
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
 
     fireEvent.click(screen.getByRole("tab", { name: "F01-DNN" }));
 
@@ -150,7 +179,7 @@ describe("FinancialStatementsPage", () => {
 
   it("reloads when fiscal year filter changes", async () => {
     const api = await import("../pages/financial-statements/api");
-    renderWithQuery(<FinancialStatementsPage />);
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
 
     fireEvent.change(screen.getByLabelText("Năm tài chính"), { target: { value: "2025" } });
 
@@ -164,7 +193,7 @@ describe("FinancialStatementsPage", () => {
   });
 
   it("prints the active report as PDF through the browser print dialog", async () => {
-    renderWithQuery(<FinancialStatementsPage />);
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
 
     await waitFor(() => expect(screen.getByText("Loi nhuan sau thue")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /PDF\/In/ }));
@@ -174,12 +203,65 @@ describe("FinancialStatementsPage", () => {
 
   it("exports the active report to an Excel-compatible file", async () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    renderWithQuery(<FinancialStatementsPage />);
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
 
     await waitFor(() => expect(screen.getByText("Loi nhuan sau thue")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /Import Excel/ }));
 
     expect(URL.createObjectURL).toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalled();
+  });
+
+  it("hides hide/unhide controls for users without the manage permission", async () => {
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
+
+    await waitFor(() => expect(screen.getByText("Loi nhuan sau thue")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Hiện dòng đã ẩn/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ẩn dòng" })).not.toBeInTheDocument();
+  });
+
+  it("lets a tenant admin hide a row and persists the change", async () => {
+    const api = await import("../pages/financial-statements/api");
+    const adminUser = { ...MOCK_USER, permissions: ["financial_statements.manage_hidden_rows"] };
+    renderWithQuery(<FinancialStatementsPage currentUser={adminUser} />);
+
+    await waitFor(() => expect(screen.getByText("Loi nhuan sau thue")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Ẩn dòng" }));
+
+    await waitFor(() => {
+      expect(api.saveHiddenRows).toHaveBeenCalledWith("B01a-DNN", ["row-1"], "tenant-1");
+    });
+  });
+
+  it("renders the ratios tab with progressively loaded period values", async () => {
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
+
+    fireEvent.click(screen.getByRole("tab", { name: /Chỉ tiêu/ }));
+
+    await waitFor(() => expect(screen.getByText("Tỷ số thanh toán hiện hành")).toBeInTheDocument());
+    // 13 period columns × current_ratio = 1,41 → at least one rendered value cell.
+    await waitFor(() => expect(screen.getAllByText("1,41").length).toBeGreaterThan(0));
+  });
+
+  it("lets an authorized user edit a manual market-price input", async () => {
+    const api = await import("../pages/financial-statements/api");
+    const editorUser = { ...MOCK_USER, permissions: ["financial_statements.edit_ratio_inputs"] };
+    renderWithQuery(<FinancialStatementsPage currentUser={editorUser} />);
+
+    fireEvent.click(screen.getByRole("tab", { name: /Chỉ tiêu/ }));
+    await waitFor(() => expect(screen.getByText("Giá thị trường, P")).toBeInTheDocument());
+
+    const inputs = await screen.findAllByRole("textbox");
+    fireEvent.change(inputs[0], { target: { value: "12000" } });
+    fireEvent.blur(inputs[0]);
+
+    await waitFor(() => {
+      expect(api.saveRatioInputs).toHaveBeenCalledWith(
+        expect.any(Number),
+        expect.any(String),
+        { price: 12000 },
+        "tenant-1",
+      );
+    });
   });
 });

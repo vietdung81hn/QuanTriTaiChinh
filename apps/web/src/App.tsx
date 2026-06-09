@@ -97,7 +97,7 @@ export function App() {
             path="/bao-cao-tai-chinh/*"
             element={
               <Suspense fallback={<div className="loading">Loading...</div>}>
-                <FinancialStatementsPage />
+                <FinancialStatementsPage currentUser={user} />
               </Suspense>
             }
           />

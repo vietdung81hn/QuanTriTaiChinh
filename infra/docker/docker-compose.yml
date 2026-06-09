@@ -37,6 +37,8 @@ services:
       - ../../apps/api/.env
     environment:
       - DATABASE_URL=postgresql+psycopg://qtct_app:qtct@postgres:5432/qtct
+      # uvicorn --reload uses watchfiles; polling needed for bind mounts on Windows/macOS
+      - WATCHFILES_FORCE_POLLING=true
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,9 +46,32 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+    volumes:
+      - ../../apps/api:/app
+      - /app/.venv        # keep container's installed deps; don't shadow with host .venv
     networks:
       - qtct_net
-    # entrypoint.sh runs `alembic upgrade head` before uvicorn starts
+    # entrypoint.sh runs `alembic upgrade head` then uvicorn --reload (hot-reload on source change)
+
+  cf-access:
+    # Reuses the api image (has Python deps + cloudflared). Runs one
+    # `cloudflared access tcp` listener per cloudflare_tunnel datasource, reconciled
+    # from the DB. The api connects to cf-access:<tunnel_local_port>. No host ports.
+    build:
+      context: ../../apps/api
+    env_file:
+      - ../../apps/api/.env
+    environment:
+      - DATABASE_URL=postgresql+psycopg://qtct_app:qtct@postgres:5432/qtct
+    entrypoint: ["python", "-m", "app.devtools.cf_access_broker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ../../apps/api:/app
+      - /app/.venv
+    networks:
+      - qtct_net
 
   web:
     build:

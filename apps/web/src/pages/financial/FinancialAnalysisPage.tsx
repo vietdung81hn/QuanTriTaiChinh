@@ -80,9 +80,7 @@ export function FinancialAnalysisPage() {
       )}
 
       {activeTab === "dashboard" && (
-        activePlanId
-          ? <PLDashboardTab planId={activePlanId} tenantId={tenantId || undefined} />
-          : <div className="dashboard-empty"><p>Chưa có kế hoạch cho năm {year}. Hãy tạo kế hoạch trong tab <strong>Dự báo P&amp;L</strong> trước.</p></div>
+        <PLDashboardTab year={year} tenantId={tenantId || undefined} />
       )}
 
       {activeTab === "breakeven" && (

@@ -66,6 +66,68 @@ class FinancialStatementReport(BaseModel):
     source: FinancialStatementSource
 
 
+class HiddenRowsOut(BaseModel):
+    row_keys: list[str]
+
+
+class HiddenRowsIn(BaseModel):
+    row_keys: list[str]
+
+
+class RatioDef(BaseModel):
+    id: str
+    group: str
+    label: str
+    unit: str
+    benchmark: str
+    manual: bool
+
+
+class RatioCatalog(BaseModel):
+    items: list[RatioDef]
+
+
+class RatioPeriodOut(BaseModel):
+    period_key: str
+    values: dict[str, Decimal | None]
+    manual: dict[str, Decimal]
+
+
+class RatioInputsIn(BaseModel):
+    year: int = Field(..., ge=1900, le=9999)
+    period_key: str
+    values: dict[str, Decimal]
+
+
+class RatioInputsOut(BaseModel):
+    year: int
+    period_key: str
+    values: dict[str, Decimal]
+
+
+class CondensedBsLine(BaseModel):
+    id: str
+    label: str
+    code: str | None = None
+    level: int = Field(default=0, ge=0, le=12)
+    kind: Literal["section", "detail", "subtotal", "total"] = "detail"
+    section: Literal["asset", "source"]
+
+
+class CondensedBsCatalog(BaseModel):
+    items: list[CondensedBsLine]
+
+
+class CondensedBsValue(BaseModel):
+    amount: Decimal | None = None
+    pct: Decimal | None = None
+
+
+class CondensedBsPeriodOut(BaseModel):
+    period_key: str
+    values: dict[str, CondensedBsValue]
+
+
 class FinancialStatementFilters(BaseModel):
     tenant_id: UUID | None = None
     year: int = Field(..., ge=1900, le=9999)

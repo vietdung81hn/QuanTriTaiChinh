@@ -36,4 +36,10 @@ export const USER_GUIDE_ITEMS: GuideItem[] = [
     path: "/huong-dan/marketing-analytics",
     description: "Hướng dẫn sử dụng module Marketing Analytics: danh mục app, hiệu suất, chiến dịch, dự báo và nhập liệu.",
   },
+  {
+    key: "ket-noi-csdl",
+    label: "Kết Nối CSDL Kế Toán",
+    path: "/huong-dan/ket-noi-csdl",
+    description: "Hướng dẫn IT khách hàng tạo tài khoản SQL Server chỉ đọc và dựng kênh kết nối an toàn (Tailscale/Cloudflare Tunnel) — không mở cổng ra Internet.",
+  },
 ];

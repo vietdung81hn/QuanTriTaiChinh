@@ -9,6 +9,10 @@ from pydantic import BaseModel, Field
 Provider = Literal["anthropic", "openai", "gemini", "deepseek", "qwen", "ollama"]
 
 
+class SuggestedPromptsOut(BaseModel):
+    questions: list[str]
+
+
 class AiSettingsRead(BaseModel):
     is_enabled: bool
     local_only: bool

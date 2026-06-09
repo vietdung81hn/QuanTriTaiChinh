@@ -53,3 +53,75 @@ def test_get_tool_specs_have_object_schemas():
     for s in specs:
         assert s.parameters["type"] == "object"
         assert s.name and s.description
+
+
+def _fs_report(code_value, rows):
+    from datetime import datetime, timezone
+
+    from app.financial_statements.schemas import (
+        FinancialStatementCode,
+        FinancialStatementReport,
+        FinancialStatementRow,
+        FinancialStatementSource,
+    )
+
+    return FinancialStatementReport(
+        report_code=FinancialStatementCode(code_value),
+        title="t",
+        subtitle="s",
+        columns=[],
+        rows=[
+            FinancialStatementRow(key=f"{code_value}-{c}", kind="detail", level=0, label=lbl, code=c, values=v)
+            for c, lbl, v in rows
+        ],
+        source=FinancialStatementSource(procedure="p", generated_at=datetime.now(timezone.utc)),
+    )
+
+
+def test_financial_statement_tool_returns_compact_rows(monkeypatch):
+    from app.financial_statements import service as fs_service
+
+    rep = _fs_report(
+        "B01a-DNN",
+        [
+            ("100", "TS ngắn hạn", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("0")}),
+            (None, "(spacer)", {"ending_amount": Decimal("0"), "beginning_amount": Decimal("0")}),
+        ],
+    )
+    monkeypatch.setattr(fs_service, "run_report", lambda conn, code, filters: rep)
+    out = tools.execute_tool("financial_statement", None, None, None, {"report_code": "B01a-DNN", "year": 2025})
+    assert out["report_code"] == "B01a-DNN"
+    codes = [r["code"] for r in out["rows"]]
+    assert "100" in codes
+    assert None not in codes  # empty section/spacer row dropped
+
+
+def test_financial_ratios_tool_computes_ratios(monkeypatch):
+    from app.financial_statements import service as fs_service
+    from app.financial_statements.schemas import FinancialStatementCode
+
+    b01a = _fs_report(
+        "B01a-DNN",
+        [
+            ("100", "TS NH", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("1000")}),
+            ("310", "Nợ NH", {"ending_amount": Decimal("500"), "beginning_amount": Decimal("500")}),
+            ("300", "Nợ PT", {"ending_amount": Decimal("700"), "beginning_amount": Decimal("700")}),
+            ("440", "Tổng NV", {"ending_amount": Decimal("1000"), "beginning_amount": Decimal("1000")}),
+        ],
+    )
+    b02 = _fs_report("B02-DNN", [("10", "DT thuần", {"current_year": Decimal("1200")})])
+
+    def fake(conn, code, filters):
+        return b01a if code == FinancialStatementCode.B01A_DNN else b02
+
+    monkeypatch.setattr(fs_service, "run_report", fake)
+    out = tools.execute_tool("financial_ratios", None, None, None, {"year": 2025, "period": "annual"})
+    assert out["period"] == "annual"
+    by_id = {r["id"]: r["value"] for r in out["ratios"]}
+    assert by_id["current_ratio"] == 2.0  # 1000 / 500
+    assert by_id["dar"] == 0.7  # 700 / 1000
+
+
+def test_financial_ratios_tool_rejects_bad_period():
+    with pytest.raises(AppError):
+        tools.execute_tool("financial_ratios", None, None, None, {"year": 2025, "period": "weekly"})

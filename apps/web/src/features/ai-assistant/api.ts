@@ -94,6 +94,12 @@ export function fetchConversation(id: string, tenantId?: string) {
   return apiFetch<AiConversationDetail>(`/ai/conversations/${id}${qs(tenantId)}`);
 }
 
+export function fetchSuggestedPrompts(reportCode: string, tenantId?: string) {
+  const params = new URLSearchParams({ report_code: reportCode });
+  if (tenantId) params.set("tenant_id", tenantId);
+  return apiFetch<{ questions: string[] }>(`/ai/suggested-prompts?${params.toString()}`);
+}
+
 export type AskBody = {
   message: string;
   conversation_id?: string | null;

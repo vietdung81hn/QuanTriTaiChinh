@@ -71,3 +71,45 @@ def test_audit_account_swallows_query_errors():
     out = compute.audit_account(conn, {"account_code": "511", "side": "credit"}, 2026)
     assert out["debit_total"] == 0.0
     assert out["by_corr"] == []
+
+
+def test_fetch_actuals_excludes_corresponding_accounts():
+    monthly = [SimpleNamespace(month=1, debit_total=7777545504, credit_total=0)]
+    conn = _conn([_result(fetchall=monthly)])
+
+    result = compute.fetch_actuals(
+        conn,
+        [{"account_code": "5111", "side": "debit", "sign": 1, "exclude_corr": ["911", "421"]}],
+        2026,
+    )
+
+    sql = conn.execute.call_args.args[0]
+    assert "CorrespondingAccountNumber NOT IN (?, ?)" in sql
+    # account param + year + the two excluded corr codes
+    assert list(conn.execute.call_args.args[1:]) == ["5111", 2026, "911", "421"]
+    assert result[1] == 7777545504
+
+
+def test_fetch_actuals_no_corr_filter_when_empty():
+    conn = _conn([_result(fetchall=[])])
+    compute.fetch_actuals(conn, [{"account_code": "5111", "side": "debit", "sign": 1}], 2026)
+    assert "CorrespondingAccountNumber" not in conn.execute.call_args.args[0]
+
+
+def test_fetch_corresponding_accounts_returns_corr_breakdown():
+    rows = [
+        SimpleNamespace(corr="911", d=0, c=49950541672),
+        SimpleNamespace(corr="131", d=32554488521, c=1370056857),
+    ]
+    conn = _conn([_result(fetchall=rows)])
+
+    out = compute.fetch_corresponding_accounts(conn, "5111", 2026, include_children=False)
+
+    assert out == [
+        {"corr": "911", "debit": 0.0, "credit": 49950541672.0},
+        {"corr": "131", "debit": 32554488521.0, "credit": 1370056857.0},
+    ]
+
+
+def test_fetch_corresponding_accounts_no_conn_returns_empty():
+    assert compute.fetch_corresponding_accounts(None, "5111", 2026, False) == []

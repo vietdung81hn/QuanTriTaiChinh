@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     secret_provider_mode: Literal["local-aes-gcm", "external"] = "local-aes-gcm"
     aes_encryption_key: str = ""
 
+    # Host of the cf-access broker that runs `cloudflared access tcp` listeners for
+    # cloudflare_tunnel datasources. The backend connects to <host>:<tunnel_local_port>.
+    cf_access_broker_host: str = "cf-access"
+
     email_delivery_mode: Literal["console", "smtp"] = "console"
     email_smtp_host: str = "localhost"
     email_smtp_port: int = 1025

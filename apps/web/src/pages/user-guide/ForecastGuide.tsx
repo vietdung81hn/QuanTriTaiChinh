@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BarChart2,
   BookOpen,
   Calculator,
@@ -75,9 +76,10 @@ const TOC = [
   { id: "data-rows",    label: "4. Dòng dữ liệu" },
   { id: "sum-rows",     label: "5. Dòng tổng (SUM)" },
   { id: "formula-rows", label: "6. Dòng công thức" },
-  { id: "dashboard",    label: "7. Tab Theo Dõi Thực Hiện" },
-  { id: "faq",          label: "8. Câu hỏi thường gặp" },
-  { id: "glossary",     label: "9. Bảng thuật ngữ" },
+  { id: "classify",     label: "7. Phân loại Thu / Chi" },
+  { id: "dashboard",    label: "8. Tab Theo Dõi Thực Hiện" },
+  { id: "faq",          label: "9. Câu hỏi thường gặp" },
+  { id: "glossary",     label: "10. Bảng thuật ngữ" },
 ];
 
 export function ForecastGuide() {
@@ -254,6 +256,16 @@ export function ForecastGuide() {
             Bấm <strong>✕</strong> ở cuối dòng để xóa dòng đó.
           </p>
         </Step>
+
+        <Step no={5} title="Đánh dấu Thu / Chi (tùy chọn)">
+          <p>
+            Rê chuột vào dòng để hiện hai nút <strong>[Thu]</strong> / <strong>[Chi]</strong>
+            (mặc định ẩn cho gọn). Thông thường bạn <strong>không cần</strong> bấm ở đây — hãy để
+            trống và đánh dấu trên dòng SUM tiêu đề để cả nhóm tự kế thừa. Chỉ bấm trực tiếp khi
+            dòng này là <em>ngoại lệ</em> ngược chiều với nhóm. Xem chi tiết ở mục{" "}
+            <a href="#classify">Phân loại Thu / Chi</a>.
+          </p>
+        </Step>
       </Section>
 
       {/* ── 5. SUM Rows ── */}
@@ -293,8 +305,10 @@ export function ForecastGuide() {
             </li>
           </ul>
           <div className="guide-callout guide-callout--warning">
-            <strong>Bắt buộc:</strong> Phải có ít nhất một dòng SUM đánh dấu <strong>Thu</strong> và
-            một dòng đánh dấu <strong>Chi</strong> thì dashboard mới hiển thị KPI và biểu đồ đúng.
+            <strong>Bắt buộc:</strong> Dashboard chỉ hiển thị KPI và biểu đồ đúng khi có ít nhất
+            một khoản được đánh dấu <strong>Thu</strong> và một khoản đánh dấu <strong>Chi</strong>.
+            Có thể đánh dấu trên <strong>dòng SUM tiêu đề</strong> (áp cho mọi dòng dữ liệu bên dưới)
+            hoặc trực tiếp trên <strong>từng dòng dữ liệu</strong> — cờ trên từng dòng được ưu tiên.
           </div>
         </Step>
 
@@ -368,7 +382,74 @@ export function ForecastGuide() {
         </Step>
       </Section>
 
-      {/* ── 7. Dashboard ── */}
+      {/* ── 7. Classify Thu/Chi ── */}
+      <Section
+        id="classify"
+        icon={<ArrowLeftRight size={18} />}
+        title="Phân loại Thu / Chi"
+        subtitle="Cách hệ thống xác định một khoản là tiền vào (Thu) hay tiền ra (Chi)"
+      >
+        <p>
+          Để dashboard <strong>Theo Dõi Thực Hiện</strong> tổng hợp đúng chiều dòng tiền, mỗi khoản
+          cần được gán là <strong>Thu</strong> (tiền vào) hay <strong>Chi</strong> (tiền ra). Việc
+          gán thực hiện bằng hai nút <strong>[Thu]</strong> / <strong>[Chi]</strong> — mặc định ẩn,
+          rê chuột vào dòng mới hiện.
+        </p>
+
+        <h3 className="guide-h3">Quy tắc xác định chiều của một dòng</h3>
+        <p>Mỗi dòng dữ liệu được phân loại theo thứ tự ưu tiên sau:</p>
+        <ul className="guide-bullet-list">
+          <li>
+            <strong>1. Cờ trên chính dòng đó</strong> — nếu dòng đã bấm [Thu] hoặc [Chi], dùng cờ này.
+          </li>
+          <li>
+            <strong>2. Nếu dòng để trống</strong> — kế thừa cờ của <strong>dòng SUM tiêu đề</strong>{" "}
+            gần nhất phía trên (áp cho mọi dòng dữ liệu bên dưới tiêu đề, cho tới dòng SUM kế tiếp).
+          </li>
+          <li>
+            <strong>3. Không thuộc nhóm nào và cũng không đánh dấu</strong> — dòng bị bỏ qua, không
+            đưa vào dashboard.
+          </li>
+        </ul>
+        <div className="guide-callout guide-callout--info">
+          <strong>Bố cục chuẩn:</strong> đặt dòng SUM làm <em>tiêu đề ở trên</em>, các dòng chi tiết
+          xếp <em>bên dưới</em>. Khi đó chỉ cần đánh dấu Thu/Chi trên các dòng SUM là toàn bộ bảng
+          được phân loại đúng.
+        </div>
+
+        <h3 className="guide-h3">Nên đánh dấu ở đâu</h3>
+        <ul className="guide-bullet-list">
+          <li>
+            <strong>Dòng SUM tiêu đề — nên dùng:</strong> đánh dấu một lần, áp cho cả nhóm dòng bên
+            dưới. Ít thao tác, dễ bảo trì.
+          </li>
+          <li>
+            <strong>Dòng chi tiết — chỉ khi ngoại lệ:</strong> dùng khi một dòng ngược chiều với
+            nhóm (ví dụ một khoản Thu nằm lẫn trong nhóm Chi), hoặc dòng không nằm dưới dòng SUM nào
+            đã đánh dấu. Cờ trên dòng <strong>được ưu tiên</strong> đè cờ nhóm.
+          </li>
+          <li>
+            <strong>Dòng công thức / tùy chỉnh — không cần:</strong> dashboard chỉ tổng hợp dòng dữ
+            liệu, nên cờ Thu/Chi trên hai loại dòng này <strong>không có tác dụng</strong> với KPI và
+            biểu đồ.
+          </li>
+        </ul>
+
+        <h3 className="guide-h3">Có bị tính trùng (nhân đôi) không?</h3>
+        <p>
+          <strong>Không.</strong> Dashboard chỉ cộng các <strong>dòng dữ liệu</strong>, mỗi dòng đúng
+          một lần; con số tổng hiển thị trên dòng SUM <strong>không</strong> được cộng vào KPI — nên
+          không có chuyện "cộng dòng SUM rồi cộng lại các dòng con". Nếu cả dòng SUM lẫn dòng con đều
+          đánh dấu, cờ trên dòng con thắng: trùng chiều thì kết quả y hệt, ngược chiều thì dòng đó
+          tính theo cờ của chính nó.
+        </p>
+        <div className="guide-callout guide-callout--warning">
+          <strong>Lưu ý:</strong> vì cờ trên dòng chi tiết luôn được ưu tiên, hãy <strong>để trống</strong>{" "}
+          ở dòng chi tiết trừ khi thật sự muốn ngoại lệ — tránh lỡ bấm nhầm khiến một dòng bị tính sai chiều.
+        </div>
+      </Section>
+
+      {/* ── 8. Dashboard ── */}
       <Section
         id="dashboard"
         icon={<LayoutDashboard size={18} />}
@@ -384,6 +465,55 @@ export function ForecastGuide() {
           alt="Dashboard Theo Dõi Thực Hiện tổng quan"
           caption="Hình 8 — Tổng quan dashboard: KPI cards, biểu đồ thu chi 12 tháng và tỷ trọng danh mục"
         />
+
+        <h3 className="guide-h3">Dữ liệu nào được mang sang từ tab Kế Hoạch</h3>
+        <p>
+          Dashboard không có dữ liệu riêng — nó tổng hợp lại từ bảng bạn lập ở tab Kế Hoạch.
+          Vì vậy biết rõ phần nào được mang sang sẽ giúp bạn kiểm tra số liệu đúng:
+        </p>
+        <ul className="guide-bullet-list">
+          <li>
+            <strong>Được mang sang:</strong> tên các <strong>dòng dữ liệu</strong>,{" "}
+            <strong>số Kế hoạch (KH)</strong> đã lưu, và <strong>cờ Thu/Chi</strong>{" "}
+            (đánh dấu trực tiếp trên từng dòng, hoặc trên dòng SUM tiêu đề nhóm để áp cho cả nhóm bên dưới).
+          </li>
+          <li>
+            <strong>Không đưa vào dashboard:</strong> dòng <strong>tùy chỉnh</strong> và dòng{" "}
+            <strong>công thức</strong> — chúng chỉ phục vụ tính toán/hiển thị trong bảng kế hoạch,
+            không tính vào KPI hay biểu đồ thu/chi.
+          </li>
+        </ul>
+        <div className="guide-callout guide-callout--info">
+          <strong>Hai điều dễ nhầm:</strong>
+          <ul className="guide-bullet-list" style={{ marginTop: 6, marginBottom: 0 }}>
+            <li>
+              Cột <strong>TT (Thực tế)</strong> không phải số bạn nhập ở Kế Hoạch — hệ thống tự
+              lấy từ giao dịch kế toán theo mã thống kê của từng dòng.
+            </li>
+            <li>
+              Phải chọn đúng <strong>Năm</strong> ở dashboard trùng với năm đã lập kế hoạch; nếu
+              lệch năm, dòng vẫn hiện nhưng KH = 0 và biểu đồ trống.
+            </li>
+          </ul>
+        </div>
+
+        <h3 className="guide-h3">Checklist tự kiểm tra khi dashboard chưa đúng</h3>
+        <ul className="guide-bullet-list">
+          <li>Đã bấm <strong>Lưu kế hoạch</strong> ở tab Kế Hoạch sau khi nhập/sửa chưa?</li>
+          <li>
+            Mỗi khoản đã được đánh dấu <strong>[Thu]</strong> hoặc <strong>[Chi]</strong> chưa?
+            (trên từng dòng, hoặc trên dòng SUM tiêu đề để áp cho cả nhóm bên dưới)
+          </li>
+          <li><strong>Năm</strong> ở dashboard có trùng năm đã lập kế hoạch không?</li>
+          <li>
+            Nếu cột <strong>TT</strong> bằng 0: kiểm tra mã thống kê của dòng đã ánh xạ đúng
+            tài khoản kế toán chưa.
+          </li>
+          <li>
+            Một dòng nằm trong nhóm Chi nhưng thực chất là Thu? Bấm trực tiếp <strong>[Thu]</strong>{" "}
+            trên dòng đó — cờ đánh dấu trên từng dòng được <strong>ưu tiên</strong> hơn nhóm SUM.
+          </li>
+        </ul>
 
         <h3 className="guide-h3">KPI Cards — 3 chỉ số lũy kế</h3>
         <Figure
@@ -471,7 +601,7 @@ export function ForecastGuide() {
         </div>
       </Section>
 
-      {/* ── 8. FAQ ── */}
+      {/* ── 9. FAQ ── */}
       <Section
         id="faq"
         icon={<BarChart2 size={18} />}
@@ -479,11 +609,28 @@ export function ForecastGuide() {
         subtitle="Giải đáp các vướng mắc phổ biến khi sử dụng module"
       >
         <dl className="guide-faq">
-          <dt>Dashboard hiển thị "Chưa có dòng SUM nào được đánh dấu Thu/Chi" là gì?</dt>
+          <dt>Nên đánh dấu Thu/Chi ở dòng SUM hay ở từng dòng chi tiết?</dt>
           <dd>
-            Dashboard cần ít nhất một dòng SUM đánh dấu <strong>Thu</strong> và một đánh dấu
+            Khuyến nghị đánh dấu ở <strong>dòng SUM tiêu đề</strong> — mọi dòng dữ liệu bên dưới
+            (đến dòng SUM kế tiếp) sẽ tự kế thừa, đỡ công và ít sai sót. Chỉ đánh dấu trực tiếp trên
+            dòng chi tiết khi đó là ngoại lệ ngược chiều với nhóm. Đánh dấu trên <strong>dòng công
+            thức / tùy chỉnh không có tác dụng</strong> với dashboard.
+          </dd>
+
+          <dt>Dòng SUM và dòng chi tiết bên dưới đều đánh dấu thì có bị tính trùng không?</dt>
+          <dd>
+            Không. Dashboard chỉ cộng các <strong>dòng chi tiết</strong>, mỗi dòng đúng một lần; con
+            số tổng của dòng SUM không được cộng lại. Nếu cả hai cùng đánh dấu, cờ trên dòng chi tiết
+            được <strong>ưu tiên</strong>: trùng chiều thì kết quả y hệt, ngược chiều thì dòng đó tính
+            theo cờ của chính nó — không có chuyện nhân đôi.
+          </dd>
+
+          <dt>Dashboard hiển thị "Chưa có dòng nào được đánh dấu Thu/Chi" là gì?</dt>
+          <dd>
+            Dashboard cần ít nhất một khoản đánh dấu <strong>Thu</strong> và một đánh dấu
             <strong> Chi</strong> để tính KPI. Vào tab Kế Hoạch, bấm nút <strong>[Thu]</strong>
-            hoặc <strong>[Chi]</strong> trên dòng SUM tương ứng, rồi Lưu kế hoạch.
+            hoặc <strong>[Chi]</strong> trên <strong>dòng dữ liệu</strong> tương ứng (hoặc trên
+            <strong> dòng SUM tiêu đề</strong> để áp cho cả nhóm), rồi Lưu kế hoạch.
           </dd>
 
           <dt>Tại sao cột TT luôn bằng 0 dù có giao dịch trong kỳ?</dt>
@@ -519,7 +666,7 @@ export function ForecastGuide() {
         </dl>
       </Section>
 
-      {/* ── 9. Glossary ── */}
+      {/* ── 10. Glossary ── */}
       <Section
         id="glossary"
         icon={<BookOpen size={18} />}
@@ -556,8 +703,9 @@ export function ForecastGuide() {
 
           <dt>Thu / Chi (Flow Type)</dt>
           <dd>
-            Phân loại dòng tiền: Thu = tiền vào doanh nghiệp; Chi = tiền ra. Được gán trên dòng SUM
-            để dashboard xác định chiều dòng tiền.
+            Phân loại dòng tiền: Thu = tiền vào doanh nghiệp; Chi = tiền ra. Có thể gán trực tiếp
+            trên từng dòng (dữ liệu, công thức, tùy chỉnh) hoặc trên dòng SUM tiêu đề nhóm — khi đó
+            áp cho mọi dòng dữ liệu bên dưới. Cờ trên từng dòng được ưu tiên hơn cờ của nhóm SUM.
           </dd>
 
           <dt>Lũy kế đến</dt>

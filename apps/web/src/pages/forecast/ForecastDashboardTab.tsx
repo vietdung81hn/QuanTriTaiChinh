@@ -43,7 +43,7 @@ export function ForecastDashboardTab({ year, tenantId, upToMonth }: Props) {
       <div className="tab-content">
         <div style={{ textAlign: "center", padding: 60, color: "#64748b" }}>
           <p style={{ fontSize: 15 }}>Chưa có kế hoạch năm {year}.</p>
-          <p style={{ fontSize: 13 }}>Hãy tạo kế hoạch ở tab <strong>Kế Hoạch</strong>, sau đó đặt tên dòng SUM chứa từ <em>"Thu"</em> và <em>"Chi"</em> để dashboard tự nhận diện.</p>
+          <p style={{ fontSize: 13 }}>Hãy tạo kế hoạch ở tab <strong>Kế Hoạch</strong>, sau đó bấm nút <em>[Thu]</em> / <em>[Chi]</em> trên từng dòng (hoặc trên dòng SUM tiêu đề nhóm) rồi lưu lại để dashboard tổng hợp.</p>
         </div>
       </div>
     );
@@ -58,12 +58,12 @@ export function ForecastDashboardTab({ year, tenantId, upToMonth }: Props) {
     <div className="tab-content">
       {!dash.hasInflow && (
         <div className="error-msg" style={{ marginBottom: 12 }}>
-          Chưa có dòng SUM nào được đánh dấu <strong>Thu</strong>. Vào tab <strong>Kế Hoạch</strong>, bấm nút <em>[Thu]</em> trên dòng SUM tương ứng rồi lưu lại.
+          Chưa có dòng nào được đánh dấu <strong>Thu</strong>. Vào tab <strong>Kế Hoạch</strong>, bấm nút <em>[Thu]</em> trên dòng dữ liệu (hoặc dòng SUM tiêu đề nhóm) rồi lưu lại.
         </div>
       )}
       {!dash.hasOutflow && (
         <div className="error-msg" style={{ marginBottom: 12 }}>
-          Chưa có dòng SUM nào được đánh dấu <strong>Chi</strong>. Vào tab <strong>Kế Hoạch</strong>, bấm nút <em>[Chi]</em> trên dòng SUM tương ứng rồi lưu lại.
+          Chưa có dòng nào được đánh dấu <strong>Chi</strong>. Vào tab <strong>Kế Hoạch</strong>, bấm nút <em>[Chi]</em> trên dòng dữ liệu (hoặc dòng SUM tiêu đề nhóm) rồi lưu lại.
         </div>
       )}
 

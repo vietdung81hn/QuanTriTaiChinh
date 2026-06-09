@@ -115,6 +115,59 @@ def _financial_config_audit(conn, db, tid, args):  # noqa: ANN001
     return {"year": year, "found": True, "rows": data_rows, "formulas": formulas}
 
 
+def _financial_statement(conn, db, tid, args):  # noqa: ANN001
+    """Read a financial statement (B01a/B02/B03/F01) for a period as compact rows."""
+    from app.financial_statements import service as fs_service
+    from app.financial_statements.schemas import FinancialStatementCode, FinancialStatementFilters
+
+    code = FinancialStatementCode(args["report_code"])
+    year = int(args.get("year") or _today_year())
+    from_date = args.get("from_date")
+    to_date = args.get("to_date")
+    filters = FinancialStatementFilters(
+        year=year,
+        from_date=date.fromisoformat(from_date) if from_date else None,
+        to_date=date.fromisoformat(to_date) if to_date else None,
+    )
+    report = fs_service.run_report(conn, code, filters)
+    rows = []
+    for r in report.rows:
+        vals = {k: float(v) for k, v in r.values.items() if v is not None}
+        if not r.code and not any(vals.values()):
+            continue  # drop empty section/spacer rows to bound token use
+        rows.append({"code": r.code, "label": r.label, "values": vals})
+    return {"report_code": code.value, "year": year, "title": report.title, "rows": rows}
+
+
+def _financial_ratios(conn, db, tid, args):  # noqa: ANN001
+    """Compute the 30 financial ratios for a period (annual or m01..m12)."""
+    from app.financial_statements import ratios as fs_ratios
+    from app.financial_statements import service as fs_service
+    from app.financial_statements.schemas import FinancialStatementCode, FinancialStatementFilters
+
+    year = int(args.get("year") or _today_year())
+    period = str(args.get("period") or "annual")
+    try:
+        from_date, to_date, days = fs_ratios.period_range(year, period)
+    except ValueError:
+        raise AppError("Kỳ không hợp lệ", status_code=400, code="ai_tool_invalid_period") from None
+    common = dict(year=year, from_date=from_date, to_date=to_date)
+    b01a = fs_service.run_report(conn, FinancialStatementCode.B01A_DNN, FinancialStatementFilters(**common))
+    b02 = fs_service.run_report(conn, FinancialStatementCode.B02_DNN, FinancialStatementFilters(**common))
+    values = fs_ratios.compute_period(b01a, b02, days, {})
+    labels = {d["id"]: d for d in fs_ratios.RATIO_DEFS}
+    out = [
+        {
+            "id": rid,
+            "label": labels.get(rid, {}).get("label", rid),
+            "unit": labels.get(rid, {}).get("unit", ""),
+            "value": float(v) if v is not None else None,
+        }
+        for rid, v in values.items()
+    ]
+    return {"year": year, "period": period, "ratios": out}
+
+
 @dataclass(frozen=True)
 class ToolDef:
     spec: ToolSpec
@@ -238,6 +291,49 @@ _TOOLS: dict[str, ToolDef] = {
             parameters=_obj({"year": _YEAR}),
         ),
         _financial_config_audit,
+    ),
+    "financial_statement": ToolDef(
+        ToolSpec(
+            name="financial_statement",
+            description=(
+                "Đọc một báo cáo tài chính cho một kỳ: B01a-DNN (Tình hình tài chính/Cân đối kế toán), "
+                "B02-DNN (Kết quả kinh doanh), B03-DNN (Lưu chuyển tiền tệ), F01-DNN (Cân đối tài khoản). "
+                "Trả về các dòng kèm Mã số và giá trị. Dùng khi cần số của báo cáo tài chính theo kỳ."
+            ),
+            parameters=_obj(
+                {
+                    "report_code": {
+                        "type": "string",
+                        "enum": ["B01a-DNN", "B02-DNN", "B03-DNN", "F01-DNN"],
+                    },
+                    "year": _YEAR,
+                    "from_date": {"type": "string", "description": "YYYY-MM-DD. Bỏ trống = đầu năm."},
+                    "to_date": {"type": "string", "description": "YYYY-MM-DD. Bỏ trống = cuối năm."},
+                },
+                required=["report_code", "year"],
+            ),
+        ),
+        _financial_statement,
+    ),
+    "financial_ratios": ToolDef(
+        ToolSpec(
+            name="financial_ratios",
+            description=(
+                "Tính 30 chỉ tiêu/tỷ số tài chính (thanh khoản, đòn bẩy, hiệu suất, sinh lời, giá thị trường) "
+                "cho một kỳ. Dùng khi phân tích tỷ số hoặc cần so sánh tỷ số giữa các kỳ."
+            ),
+            parameters=_obj(
+                {
+                    "year": _YEAR,
+                    "period": {
+                        "type": "string",
+                        "description": "annual = cả năm, hoặc m01..m12 cho từng tháng.",
+                    },
+                },
+                required=["year"],
+            ),
+        ),
+        _financial_ratios,
     ),
 }
 

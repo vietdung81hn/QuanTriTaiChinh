@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.ai_analysis.models import AiConversation, AiMessage, TenantAiSettings, TenantLlmConfig
 from app.ai_analysis.providers import DEFAULT_MODELS, get_adapter
+from app.ai_analysis.report_prompts import get_report_prompt
 from app.ai_analysis.schemas import (
     AiConfigResponse,
     AiSettingsRead,
@@ -21,6 +22,7 @@ from app.ai_analysis.schemas import (
     LlmConfigUpsert,
     MessageRead,
     ProviderTestResult,
+    SuggestedPromptsOut,
 )
 from app.ai_analysis.service import AiOrchestrator
 from app.audit import hooks as audit_hooks
@@ -204,6 +206,17 @@ async def test_provider(
     except AppError as exc:
         return ProviderTestResult(ok=False, detail=exc.message)
     return ProviderTestResult(ok=True)
+
+
+@router.get("/suggested-prompts", response_model=SuggestedPromptsOut)
+def suggested_prompts(
+    report_code: Annotated[str | None, Query()] = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> SuggestedPromptsOut:
+    _require(db, actor, PERM_USE)
+    prompt = get_report_prompt(report_code)
+    return SuggestedPromptsOut(questions=prompt.suggestions if prompt else [])
 
 
 # ── Conversations ──────────────────────────────────────────────────────────────

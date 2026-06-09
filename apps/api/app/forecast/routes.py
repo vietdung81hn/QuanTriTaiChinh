@@ -155,6 +155,7 @@ def get_forecast_plan(
                     amounts=amounts_map.get(rid, {}),
                     actuals=actuals_map.get(r.list_item_id or "", {}),
                     formulas=formulas_map.get(rid, {}),
+                    flow_type=r.flow_type,
                 )
             )
         elif r.row_type == "formula":
@@ -179,6 +180,7 @@ def get_forecast_plan(
                     formulas=formulas_map.get(rid, {}),
                     actuals=custom_actuals_map.get(rid, {}),
                     actual_formulas=actual_formulas_map.get(rid, {}),
+                    flow_type=r.flow_type,
                 )
             )
         else:
@@ -228,11 +230,11 @@ def save_forecast_plan(
         row_id = UUID(row_in.id) if row_in.id else UUID(int=0)  # id is always set by frontend
         if row_id in existing:
             if isinstance(row_in, ForecastDataRowIn):
-                extra = dict(list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name)
+                extra = dict(list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name, flow_type=row_in.flow_type)
             elif isinstance(row_in, ForecastFormulaRowIn):
                 extra = dict(label=row_in.label, formula=row_in.formula, flow_type=row_in.flow_type)
             elif isinstance(row_in, ForecastCustomRowIn):
-                extra = dict(label=row_in.label)
+                extra = dict(label=row_in.label, flow_type=row_in.flow_type)
             else:
                 extra = dict(label=row_in.label, use_range=row_in.use_range, excluded_row_ids=row_in.excluded_row_ids, flow_type=row_in.flow_type)
             db.execute(
@@ -247,6 +249,7 @@ def save_forecast_plan(
                     sort_order=row_in.sort_order, row_type="data",
                     list_item_id=row_in.list_item_id, list_item_name=row_in.list_item_name,
                     label=None, use_range=True, excluded_row_ids=[],
+                    flow_type=row_in.flow_type,
                 ))
             elif isinstance(row_in, ForecastFormulaRowIn):
                 db.add(ForecastPlanRow(
@@ -264,6 +267,7 @@ def save_forecast_plan(
                     list_item_id=None, list_item_name=None,
                     label=row_in.label,
                     use_range=True, excluded_row_ids=[],
+                    flow_type=row_in.flow_type,
                 ))
             else:
                 db.add(ForecastPlanRow(
@@ -343,6 +347,7 @@ def save_forecast_plan(
                 amounts=row_in.amounts,
                 actuals=actuals_map_save.get(row_in.list_item_id, {}),
                 formulas=row_in.formulas,
+                flow_type=row_in.flow_type,
             ))
         elif isinstance(row_in, ForecastFormulaRowIn):
             out_rows.append(ForecastFormulaRowOut(
@@ -355,6 +360,7 @@ def save_forecast_plan(
                 id=str(rid), sort_order=row_in.sort_order, row_type="custom",
                 label=row_in.label, amounts=row_in.amounts, formulas=row_in.formulas,
                 actuals=row_in.actuals, actual_formulas=row_in.actual_formulas,
+                flow_type=row_in.flow_type,
             ))
         else:
             out_rows.append(ForecastSumRowOut(

@@ -267,6 +267,7 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         amounts,
         actuals,
         formulas,
+        flowType: r.flow_type ?? null,
       } satisfies DataRow;
     } else if (r.row_type === "formula") {
       return {
@@ -295,6 +296,7 @@ export function serverToRows(data: ForecastPlanOut): ForecastRow[] {
         formulas,
         actuals,
         actualFormulas,
+        flowType: r.flow_type ?? null,
       } satisfies CustomRow;
     } else {
       return {
@@ -372,6 +374,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         amounts: {},
         actuals: {},
         formulas: {},
+        flowType: null,
       } satisfies DataRow,
     ]);
   }
@@ -417,6 +420,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
         formulas: {},
         actuals: {},
         actualFormulas: {},
+        flowType: null,
       } satisfies CustomRow,
     ]);
   }
@@ -524,6 +528,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               list_item_name: r.listItemName,
               amounts,
               formulas,
+              flow_type: r.flowType ?? null,
             };
           } else if (r.rowType === "formula") {
             return {
@@ -565,6 +570,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
               formulas,
               actuals,
               actual_formulas: actualFormulas,
+              flow_type: r.flowType ?? null,
             };
           } else {
             return {
@@ -732,6 +738,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     onChangeItem={(id, name) =>
                       updateDataRow(row.id, { listItemId: id, listItemName: name })
                     }
+                    onFlowTypeChange={(ft) => updateDataRow(row.id, { flowType: ft })}
                     onCommitCell={(periodKey, text) => setCell(row.id, periodKey, 0, text)}
                     onRemove={() => removeRow(row.id)}
                   />
@@ -758,6 +765,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     khResults={khResults}
                     ttResults={ttResults}
                     onLabelChange={(label) => updateCustomRow(row.id, { label })}
+                    onFlowTypeChange={(ft) => updateCustomRow(row.id, { flowType: ft })}
                     onCommitCell={(periodKey, text) => setCell(row.id, periodKey, 0, text)}
                     onCommitTtCell={(periodKey, text) => setCell(row.id, periodKey, 1, text)}
                     onRemove={() => removeRow(row.id)}
@@ -827,6 +835,7 @@ type DataRowProps = {
   listItems: ListItemInfo[];
   khResults: Record<number, CellResult>;
   onChangeItem: (id: string, name: string) => void;
+  onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onCommitCell: (periodKey: number, text: string) => void;
   onRemove: () => void;
 };
@@ -859,7 +868,7 @@ function KhCell({ formula, amount, result, onCommit }: {
   );
 }
 
-function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeItem, onCommitCell, onRemove }: DataRowProps) {
+function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeItem, onFlowTypeChange, onCommitCell, onRemove }: DataRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -872,6 +881,20 @@ function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeIt
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
           <ListItemDropdown value={row.listItemId} items={listItems} onChange={onChangeItem} />
+          <div className="flow-type-toggle">
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
+              onClick={() => onFlowTypeChange(row.flowType === "thu" ? null : "thu")}
+              title="Đánh dấu dòng này là Thu"
+            >Thu</button>
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
+              onClick={() => onFlowTypeChange(row.flowType === "chi" ? null : "chi")}
+              title="Đánh dấu dòng này là Chi"
+            >Chi</button>
+          </div>
         </div>
       </td>
       {periods.map(({ year, month }) => {
@@ -918,12 +941,13 @@ type CustomRowProps = {
   khResults: Record<number, CellResult>;
   ttResults: Record<number, CellResult>;
   onLabelChange: (label: string) => void;
+  onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onCommitCell: (periodKey: number, text: string) => void;
   onCommitTtCell: (periodKey: number, text: string) => void;
   onRemove: () => void;
 };
 
-function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelChange, onCommitCell, onCommitTtCell, onRemove }: CustomRowProps) {
+function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelChange, onFlowTypeChange, onCommitCell, onCommitTtCell, onRemove }: CustomRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -942,6 +966,20 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
             onChange={(e) => onLabelChange(e.target.value)}
             placeholder="Tên dòng"
           />
+          <div className="flow-type-toggle">
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
+              onClick={() => onFlowTypeChange(row.flowType === "thu" ? null : "thu")}
+              title="Đánh dấu dòng này là Thu"
+            >Thu</button>
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
+              onClick={() => onFlowTypeChange(row.flowType === "chi" ? null : "chi")}
+              title="Đánh dấu dòng này là Chi"
+            >Chi</button>
+          </div>
         </div>
       </td>
       {periods.map(({ year, month }) => {
@@ -1282,6 +1320,20 @@ function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate,
           <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
           <span className="formula-sigma">f</span>
           <span className="forecast-formula-label">{row.label || "(cong thuc)"}</span>
+          <div className="flow-type-toggle">
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
+              onClick={() => onUpdate({ flowType: row.flowType === "thu" ? null : "thu" })}
+              title="Đánh dấu dòng này là Thu"
+            >Thu</button>
+            <button
+              type="button"
+              className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
+              onClick={() => onUpdate({ flowType: row.flowType === "chi" ? null : "chi" })}
+              title="Đánh dấu dòng này là Chi"
+            >Chi</button>
+          </div>
           <button ref={btnRef} type="button" className="forecast-config-btn" onClick={() => showConfig ? setShowConfig(false) : openConfig()} title="Chinh sua cong thuc">✎</button>
           {popup}
         </div>

@@ -24,6 +24,7 @@ class AccountConfigItem(BaseModel):
     expense_item_id: str | None = None
     expense_item_name: str | None = None
     include_children: bool = False
+    exclude_corr: list[str] = []  # mã TK đối ứng cần loại trừ (vd ["911", "421"])
 
 
 # ---- Plan ----
@@ -174,6 +175,12 @@ class AccountInfo(BaseModel):
     account_name: str
 
 
+class CorrespondingAccountInfo(BaseModel):
+    corr_account: str
+    debit: float
+    credit: float
+
+
 # ---- Expense item lookup ----
 
 class ExpenseItemInfo(BaseModel):
@@ -195,6 +202,7 @@ class FlowRowSummary(BaseModel):
 
 
 class MonthlyFlowPoint(BaseModel):
+    year: int
     month: int
     thu_plan: Decimal
     thu_actual: Decimal
@@ -246,6 +254,7 @@ class BreakEvenOut(BaseModel):
     actual_ytd: Decimal
     status: Literal["achieved", "not_achieved", "no_data"]
     fc_annual: Decimal
+    vc_annual: Decimal
     vc_ratio: Decimal
     cumulative_monthly: list[BreakEvenMonthPoint]
     fc_breakdown: list[CostBreakdownItem]

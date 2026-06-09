@@ -18,12 +18,13 @@ from app.datasources.repository import DatasourceRepository
 from app.datasources.sqlserver import SqlServerConnectionConfig, build_connection_string
 from app.db.context import set_app_context
 from app.db.session import get_db
-from app.financial.compute import compute_rows
+from app.financial.compute import compute_rows, fetch_corresponding_accounts
 from app.financial.models import FinancialPlan, FinancialPlanRow, FinancialScenario
 from app.financial.schemas import (
     AccountInfo,
     BreakEvenMonthPoint,
     BreakEvenOut,
+    CorrespondingAccountInfo,
     CostBreakdownItem,
     DashboardOut,
     ExpenseItemInfo,
@@ -180,6 +181,10 @@ def save_plan(
     tid: UUID = Depends(_get_tid),
 ):
     _check_perm(db, actor, _EDIT_PERM)
+    for r in body.rows:
+        if isinstance(r, FinancialDataRowIn) and r.account_config:
+            logger.info("SAVE_DIAG row=%r account_config=%r", r.name,
+                        [{"code": c.account_code, "side": c.side, "exclude_corr": c.exclude_corr} for c in r.account_config])
     result = _save_plan_impl(body, db, actor, tid)
     return JSONResponse(content=result.model_dump(mode="json"))
 
@@ -386,6 +391,31 @@ def search_accounts(
         sql_conn.close()
 
 
+@router.get("/accounts/corresponding", response_model=list[CorrespondingAccountInfo])
+def list_corresponding_accounts(
+    code: Annotated[str, Query(min_length=1)],
+    year: int,
+    include_children: bool = False,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> list[CorrespondingAccountInfo]:
+    _check_perm(db, actor, _VIEW_PERM)
+    sql_conn = _get_sql_conn(db, tid)
+    if not sql_conn:
+        return []
+    try:
+        rows = fetch_corresponding_accounts(sql_conn, code, year, include_children)
+        return [
+            CorrespondingAccountInfo(
+                corr_account=_fix_str(r["corr"]), debit=r["debit"], credit=r["credit"]
+            )
+            for r in rows
+        ]
+    finally:
+        sql_conn.close()
+
+
 @router.get("/expense-items/tree", response_model=list[ExpenseItemInfo])
 def list_expense_items(
     db: Session = Depends(get_db),
@@ -480,61 +510,112 @@ def _pct(numerator, denominator):
 
 @router.get("/dashboard", response_model=DashboardOut)
 def get_dashboard(
-    plan_id: Annotated[UUID, Query()],
+    from_year: Annotated[int, Query()],
+    from_month: Annotated[int, Query(ge=1, le=12)],
+    to_year: Annotated[int, Query()],
+    to_month: Annotated[int, Query(ge=1, le=12)],
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
     tid: UUID = Depends(_get_tid),
 ) -> DashboardOut:
     _check_perm(db, actor, _VIEW_PERM)
-    plan = _get_plan_or_404(db, plan_id, tid)
 
-    db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id)))
+    # Chuẩn hoá nếu nhập ngược (Từ > Đến)
+    if (from_year, from_month) > (to_year, to_month):
+        from_year, from_month, to_year, to_month = to_year, to_month, from_year, from_month
+
+    # Chuỗi (năm, tháng) theo thứ tự thời gian + danh sách tháng trong khoảng của mỗi năm
+    periods: list[tuple[int, int]] = []
+    months_by_year: dict[int, list[int]] = {}
+    for y in range(from_year, to_year + 1):
+        m_start = from_month if y == from_year else 1
+        m_end = to_month if y == to_year else 12
+        for m in range(m_start, m_end + 1):
+            periods.append((y, m))
+            months_by_year.setdefault(y, []).append(m)
+
+    # Tính rows cho từng năm có kế hoạch (thiếu plan → bỏ qua, coi như 0)
     sql_conn = _get_sql_conn(db, tid)
+    computed_by_year: dict[int, list[dict]] = {}
     try:
-        computed = compute_rows(db_rows, plan.year, sql_conn)
-    except Exception:
-        computed = compute_rows(db_rows, plan.year, None)
+        for y in months_by_year:
+            plan = db.scalar(
+                select(FinancialPlan).where(
+                    FinancialPlan.tenant_id == str(tid),
+                    FinancialPlan.year == y,
+                )
+            )
+            if plan is None:
+                computed_by_year[y] = []
+                continue
+            db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan.id)))
+            try:
+                computed_by_year[y] = compute_rows(db_rows, y, sql_conn)
+            except Exception:
+                computed_by_year[y] = compute_rows(db_rows, y, None)
     finally:
         if sql_conn:
             sql_conn.close()
 
-    all_months = list(range(1, 13))
-    thu_rows = [r for r in computed if r.get("flow_type") == "thu"]
-    chi_rows = [r for r in computed if r.get("flow_type") == "chi"]
+    # Gộp các flow rows cùng (flow_type, name) qua các năm; tổng chỉ tính tháng trong khoảng
+    def _collect(flow: str) -> list[FlowRowSummary]:
+        agg: dict[str, dict] = {}
+        order: list[str] = []
+        for y, rows in computed_by_year.items():
+            for r in rows:
+                if r.get("flow_type") != flow:
+                    continue
+                name = r["name"]
+                a = agg.get(name)
+                if a is None:
+                    a = agg[name] = {"plan": {}, "actual": {}, "p_total": Decimal("0"), "a_total": Decimal("0")}
+                    order.append(name)
+                for m in months_by_year[y]:
+                    pv = r["plan"].get(m) or Decimal("0")
+                    av = r["actual"].get(m) or Decimal("0")
+                    a["plan"][m] = (a["plan"].get(m) or Decimal("0")) + pv
+                    a["actual"][m] = (a["actual"].get(m) or Decimal("0")) + av
+                    a["p_total"] += pv
+                    a["a_total"] += av
+        out = []
+        for name in order:
+            a = agg[name]
+            out.append(FlowRowSummary(
+                name=name,
+                plan=a["plan"],
+                actual=a["actual"],
+                plan_total=a["p_total"],
+                actual_total=a["a_total"],
+                achievement_pct=_pct(a["a_total"], a["p_total"]),
+            ))
+        return out
 
-    def _flow_summary(r: dict) -> FlowRowSummary:
-        p_total = _sum_months(r["plan"], all_months)
-        a_total = _sum_months(r["actual"], all_months)
-        return FlowRowSummary(
-            name=r["name"],
-            plan={m: r["plan"].get(m, Decimal("0")) for m in all_months},
-            actual={m: r["actual"].get(m, Decimal("0")) for m in all_months},
-            plan_total=p_total,
-            actual_total=a_total,
-            achievement_pct=_pct(a_total, p_total),
-        )
+    thu_summaries = _collect("thu")
+    chi_summaries = _collect("chi")
 
-    total_thu_plan = sum(_sum_months(r["plan"], all_months) for r in thu_rows)
-    total_thu_actual = sum(_sum_months(r["actual"], all_months) for r in thu_rows)
-    total_chi_plan = sum(_sum_months(r["plan"], all_months) for r in chi_rows)
-    total_chi_actual = sum(_sum_months(r["actual"], all_months) for r in chi_rows)
-
+    # Điểm theo từng (năm, tháng) cho biểu đồ
     monthly: list[MonthlyFlowPoint] = []
-    for m in all_months:
-        tp = sum((r["plan"].get(m) or Decimal("0")) for r in thu_rows)
-        ta = sum((r["actual"].get(m) or Decimal("0")) for r in thu_rows)
-        cp = sum((r["plan"].get(m) or Decimal("0")) for r in chi_rows)
-        ca = sum((r["actual"].get(m) or Decimal("0")) for r in chi_rows)
+    for y, m in periods:
+        rows = computed_by_year.get(y, [])
+        tp = sum((r["plan"].get(m) or Decimal("0")) for r in rows if r.get("flow_type") == "thu")
+        ta = sum((r["actual"].get(m) or Decimal("0")) for r in rows if r.get("flow_type") == "thu")
+        cp = sum((r["plan"].get(m) or Decimal("0")) for r in rows if r.get("flow_type") == "chi")
+        ca = sum((r["actual"].get(m) or Decimal("0")) for r in rows if r.get("flow_type") == "chi")
         monthly.append(MonthlyFlowPoint(
-            month=m, thu_plan=tp, thu_actual=ta,
+            year=y, month=m, thu_plan=tp, thu_actual=ta,
             chi_plan=cp, chi_actual=ca,
             net_plan=tp - cp, net_actual=ta - ca,
         ))
 
+    total_thu_plan = sum((s.plan_total for s in thu_summaries), Decimal("0"))
+    total_thu_actual = sum((s.actual_total for s in thu_summaries), Decimal("0"))
+    total_chi_plan = sum((s.plan_total for s in chi_summaries), Decimal("0"))
+    total_chi_actual = sum((s.actual_total for s in chi_summaries), Decimal("0"))
+
     return DashboardOut(
-        plan_id=str(plan_id),
-        thu_rows=[_flow_summary(r) for r in thu_rows],
-        chi_rows=[_flow_summary(r) for r in chi_rows],
+        plan_id="",
+        thu_rows=thu_summaries,
+        chi_rows=chi_summaries,
         total_thu_plan=total_thu_plan,
         total_thu_actual=total_thu_actual,
         total_chi_plan=total_chi_plan,
@@ -599,15 +680,20 @@ def get_breakeven(
 
     cum_plan = Decimal("0")
     cum_actual = Decimal("0")
+    cum_fc = Decimal("0")
     cumulative: list[BreakEvenMonthPoint] = []
     for m in all_months:
         rp = _thu_month(m, "plan")
         ra = _thu_month(m, "actual")
         cum_plan += rp
         cum_actual += ra
+        # Cumulative break-even: fixed cost accrued through month m / contribution
+        # margin ratio. Rises monthly and converges to the annual BEP at month 12.
+        cum_fc += sum((r["plan"].get(m) or Decimal("0")) for r in fc_rows)
+        bep_m = (cum_fc / denominator).quantize(Decimal("0.01")) if denominator > 0 else Decimal("0")
         cumulative.append(BreakEvenMonthPoint(
             month=m, revenue_plan=rp, revenue_actual=ra,
-            cumulative_plan=cum_plan, cumulative_actual=cum_actual, bep=bep,
+            cumulative_plan=cum_plan, cumulative_actual=cum_actual, bep=bep_m,
         ))
 
     total_fc = fc_annual or Decimal("1")
@@ -637,6 +723,7 @@ def get_breakeven(
         actual_ytd=actual_ytd,
         status=status,
         fc_annual=fc_annual,
+        vc_annual=vc_annual,
         vc_ratio=vc_ratio,
         cumulative_monthly=cumulative,
         fc_breakdown=fc_breakdown,

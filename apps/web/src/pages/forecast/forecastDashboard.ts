@@ -46,26 +46,39 @@ function safeRate(tt: number, kh: number): number {
   return kh === 0 ? 0 : tt / kh;
 }
 
+// SUM rows are section headers placed ABOVE their data (see buildEvaluator note in
+// ForecastPlanTab), so a group's data rows are the ones BELOW the header, down to the
+// next SUM header (or end of grid).
 function getRangeDataRows(rows: ForecastRow[], sumRow: SumRow): DataRow[] {
   const sumIdx = rows.findIndex((r) => r.id === sumRow.id);
-  let prevSumIdx = -1;
-  for (let i = sumIdx - 1; i >= 0; i--) {
-    if (rows[i].rowType === "sum") { prevSumIdx = i; break; }
+  let nextSumIdx = rows.length;
+  for (let i = sumIdx + 1; i < rows.length; i++) {
+    if (rows[i].rowType === "sum") { nextSumIdx = i; break; }
   }
   return rows
-    .slice(prevSumIdx + 1, sumIdx)
+    .slice(sumIdx + 1, nextSumIdx)
     .filter((r): r is DataRow => r.rowType === "data")
     .filter((r) => !sumRow.excludedRowIds.includes(r.id));
 }
 
-function getFlowDataRows(rows: ForecastRow[], flowType: "thu" | "chi"): DataRow[] {
-  const result: DataRow[] = [];
+// Flow type each data row inherits from the SUM group it sits in (positional range).
+function groupFlowMap(rows: ForecastRow[]): Map<string, "thu" | "chi"> {
+  const map = new Map<string, "thu" | "chi">();
   for (const row of rows) {
-    if (row.rowType === "sum" && row.flowType === flowType) {
-      result.push(...getRangeDataRows(rows, row));
+    if (row.rowType === "sum" && (row.flowType === "thu" || row.flowType === "chi")) {
+      for (const dr of getRangeDataRows(rows, row)) map.set(dr.id, row.flowType);
     }
   }
-  return result;
+  return map;
+}
+
+// A data row's effective flow = its own flowType if set, else its SUM group's flow.
+function getFlowDataRows(rows: ForecastRow[], flowType: "thu" | "chi"): DataRow[] {
+  const groupFlow = groupFlowMap(rows);
+  return rows.filter(
+    (r): r is DataRow =>
+      r.rowType === "data" && (r.flowType ?? groupFlow.get(r.id) ?? null) === flowType,
+  );
 }
 
 // year: the year of the full-year plan being shown on the dashboard.
@@ -86,8 +99,8 @@ export function computeDashboard(rows: ForecastRow[], year: number, upToMonth: n
   const inflowDataRows = getFlowDataRows(rows, "thu");
   const outflowDataRows = getFlowDataRows(rows, "chi");
 
-  const hasInflow = rows.some((r) => r.rowType === "sum" && r.flowType === "thu");
-  const hasOutflow = rows.some((r) => r.rowType === "sum" && r.flowType === "chi");
+  const hasInflow = inflowDataRows.length > 0 || rows.some((r) => r.rowType === "sum" && r.flowType === "thu");
+  const hasOutflow = outflowDataRows.length > 0 || rows.some((r) => r.rowType === "sum" && r.flowType === "chi");
 
   const inflowCategories: CategoryPoint[] = inflowDataRows.map((r) => {
     const kh = sumRange([r], "amounts", year, 1, clamp);

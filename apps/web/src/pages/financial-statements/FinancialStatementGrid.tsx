@@ -1,3 +1,5 @@
+import { Eye, EyeOff } from "lucide-react";
+
 import type {
   FinancialStatementCode,
   FinancialStatementColumn,
@@ -10,6 +12,9 @@ type Props = {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  hiddenKeys?: Set<string>;
+  showHidden?: boolean;
+  onToggleHide?: (rowKey: string) => void;
 };
 
 function formatAmount(value: string | number | null | undefined): string {
@@ -84,8 +89,22 @@ function EmptyRows({ columns }: { columns: FinancialStatementColumn[] }) {
   );
 }
 
-export function FinancialStatementGrid({ report, loading, error, onRetry }: Props) {
+export function FinancialStatementGrid({
+  report,
+  loading,
+  error,
+  onRetry,
+  hiddenKeys,
+  showHidden = false,
+  onToggleHide,
+}: Props) {
   const columns = report?.columns ?? [];
+  const hidden = hiddenKeys ?? new Set<string>();
+  const visibleRows = report
+    ? showHidden
+      ? report.rows
+      : report.rows.filter((row) => !hidden.has(row.key))
+    : [];
 
   if (error) {
     return (
@@ -140,18 +159,35 @@ export function FinancialStatementGrid({ report, loading, error, onRetry }: Prop
             </tr>
           </thead>
           <tbody>
-            {report.rows.length === 0 ? (
+            {visibleRows.length === 0 ? (
               <EmptyRows columns={columns} />
             ) : (
-              report.rows.map((row) => (
-                <tr key={row.key} className={`fs-row-${row.kind}`}>
-                  {columns.map((column) => (
-                    <td key={column.key} className={`fs-align-${column.align}`}>
-                      {renderCell(column, row)}
-                    </td>
-                  ))}
-                </tr>
-              ))
+              visibleRows.map((row) => {
+                const isHidden = hidden.has(row.key);
+                return (
+                  <tr key={row.key} className={`fs-row-${row.kind}${isHidden ? " fs-row-hidden" : ""}`}>
+                    {columns.map((column) => (
+                      <td
+                        key={column.key}
+                        className={`fs-align-${column.align}${column.key === "label" ? " fs-label-cell" : ""}`}
+                      >
+                        {column.key === "label" && onToggleHide && (
+                          <button
+                            type="button"
+                            className="fs-row-toggle"
+                            title={isHidden ? "Bỏ ẩn dòng" : "Ẩn dòng"}
+                            aria-label={isHidden ? "Bỏ ẩn dòng" : "Ẩn dòng"}
+                            onClick={() => onToggleHide(row.key)}
+                          >
+                            {isHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                          </button>
+                        )}
+                        {renderCell(column, row)}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

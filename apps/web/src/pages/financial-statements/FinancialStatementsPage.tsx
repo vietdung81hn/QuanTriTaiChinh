@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Printer, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Eye, FileSpreadsheet, Printer, RefreshCw } from "lucide-react";
 
+import type { CurrentUser } from "../../lib/api";
+import { useSetPageContext } from "../../lib/PageContext";
 import { useTenant } from "../../lib/TenantContext";
 import type {
   FinancialStatementCode,
@@ -10,9 +12,20 @@ import type {
   FinancialStatementReport,
   FinancialStatementRow,
 } from "../../types/financialStatements";
-import { fetchFinancialStatementCatalog, fetchFinancialStatementReport } from "./api";
+import {
+  fetchFinancialStatementCatalog,
+  fetchFinancialStatementReport,
+  fetchHiddenRows,
+  saveHiddenRows,
+} from "./api";
+import { CondensedBalanceSheetTab } from "./CondensedBalanceSheetTab";
+import { FinancialRatiosTab } from "./FinancialRatiosTab";
 import { FinancialStatementFilterBar } from "./FinancialStatementFilterBar";
 import { FinancialStatementGrid } from "./FinancialStatementGrid";
+
+const MANAGE_HIDDEN_PERM = "financial_statements.manage_hidden_rows";
+const RATIOS_TITLE = "Chỉ tiêu và Tỷ số tài chính";
+const CONDENSED_TITLE = "Bảng cân đối kế toán rút gọn theo tỷ trọng";
 
 const REPORT_TABS: { code: FinancialStatementCode; label: string; title: string }[] = [
   { code: "B01a-DNN", label: "B01a-DNN", title: "Báo cáo tình hình tài chính" },
@@ -107,10 +120,16 @@ function downloadExcelReport(report: FinancialStatementReport) {
   URL.revokeObjectURL(url);
 }
 
-export function FinancialStatementsPage() {
+export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentUser }) {
   const tenantId = useTenant() || undefined;
+  const queryClient = useQueryClient();
   const [activeCode, setActiveCode] = useState<FinancialStatementCode>("B01a-DNN");
+  const [isRatios, setIsRatios] = useState(false);
+  const [isCondensed, setIsCondensed] = useState(false);
   const [filters, setFilters] = useState<FinancialStatementFilters>(() => defaultFilters());
+  const [showHidden, setShowHidden] = useState(false);
+
+  const canManage = currentUser.is_internal_admin || currentUser.permissions.includes(MANAGE_HIDDEN_PERM);
 
   const catalogQuery = useQuery({
     queryKey: ["financial-statements-catalog", tenantId],
@@ -120,7 +139,36 @@ export function FinancialStatementsPage() {
   const reportQuery = useQuery({
     queryKey: ["financial-statement", activeCode, filters, tenantId],
     queryFn: () => fetchFinancialStatementReport(activeCode, filters, tenantId),
+    enabled: !isRatios && !isCondensed,
   });
+
+  const hiddenKey = useMemo(() => ["fs-hidden", activeCode, tenantId], [activeCode, tenantId]);
+  const hiddenQuery = useQuery({
+    queryKey: hiddenKey,
+    queryFn: () => fetchHiddenRows(activeCode, tenantId),
+    enabled: !isRatios && !isCondensed,
+  });
+  const hiddenKeys = useMemo(() => new Set(hiddenQuery.data?.row_keys ?? []), [hiddenQuery.data]);
+
+  const hiddenMutation = useMutation({
+    mutationFn: (rowKeys: string[]) => saveHiddenRows(activeCode, rowKeys, tenantId),
+    onSuccess: (data) => queryClient.setQueryData(hiddenKey, data),
+  });
+
+  // Reset "show hidden" view when switching report tabs.
+  useEffect(() => setShowHidden(false), [activeCode]);
+
+  const toggleHide = useCallback(
+    (rowKey: string) => {
+      const next = new Set(hiddenKeys);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      const rowKeys = Array.from(next);
+      queryClient.setQueryData(hiddenKey, { row_keys: rowKeys });
+      hiddenMutation.mutate(rowKeys);
+    },
+    [hiddenKeys, hiddenKey, queryClient, hiddenMutation],
+  );
 
   const savedCounts = useMemo(() => {
     const map = new Map<FinancialStatementCode, number>();
@@ -128,12 +176,49 @@ export function FinancialStatementsPage() {
     return map;
   }, [catalogQuery.data]);
 
-  const activeTitle = REPORT_TABS.find((tab) => tab.code === activeCode)?.title ?? "";
+  const activeTitle = isCondensed
+    ? CONDENSED_TITLE
+    : isRatios
+      ? RATIOS_TITLE
+      : REPORT_TABS.find((tab) => tab.code === activeCode)?.title ?? "";
   const error = reportQuery.error instanceof Error ? reportQuery.error.message : null;
 
+  // Feed the AI assistant a per-tab context: which report, the period, and (for the
+  // statement tabs) a compact snapshot of the rows on screen. The ratios tab relies on
+  // the `financial_ratios` tool instead of inlining its matrix.
+  const aiPageContext = useMemo(() => {
+    if (isRatios) {
+      return { report: "financial_statements", report_code: "ratios", year: filters.year };
+    }
+    if (isCondensed) {
+      return { report: "financial_statements", report_code: "condensed-balance-sheet", year: filters.year };
+    }
+    const rows = (reportQuery.data?.rows ?? [])
+      .filter((row) => row.code || Object.values(row.values).some((v) => Number(v)))
+      .slice(0, 250)
+      .map((row) => ({
+        code: row.code,
+        account_number: row.account_number,
+        label: row.label,
+        values: row.values,
+      }));
+    return {
+      report: "financial_statements",
+      report_code: activeCode,
+      report_title: activeTitle,
+      year: filters.year,
+      from_date: filters.from_date,
+      to_date: filters.to_date,
+      rows,
+    };
+  }, [isRatios, isCondensed, activeCode, activeTitle, filters, reportQuery.data]);
+  useSetPageContext(aiPageContext, [aiPageContext]);
+
   const handleExportExcel = useCallback(() => {
-    if (reportQuery.data) downloadExcelReport(reportQuery.data);
-  }, [reportQuery.data]);
+    if (!reportQuery.data) return;
+    const visibleRows = reportQuery.data.rows.filter((row) => !hiddenKeys.has(row.key));
+    downloadExcelReport({ ...reportQuery.data, rows: visibleRows });
+  }, [reportQuery.data, hiddenKeys]);
 
   const handlePrint = useCallback(() => {
     window.print();
@@ -146,33 +231,49 @@ export function FinancialStatementsPage() {
           <h1 className="module-header-title">Báo cáo tài chính</h1>
           <p className="module-header-sub">{activeTitle}</p>
         </div>
-        <div className="module-header-actions">
-          <button
-            className="btn-secondary"
-            type="button"
-            onClick={handleExportExcel}
-            disabled={!reportQuery.data || reportQuery.isFetching}
-          >
-            <Download size={14} />
-            Import Excel
-          </button>
-          <button className="btn-secondary" type="button" onClick={handlePrint} disabled={!reportQuery.data}>
-            <Printer size={14} />
-            PDF/In
-          </button>
-          <button className="btn-secondary" type="button" onClick={() => reportQuery.refetch()}>
-            <RefreshCw size={14} />
-            Làm mới
-          </button>
-        </div>
+        {!isRatios && !isCondensed && (
+          <div className="module-header-actions">
+            <button
+              className="btn-secondary"
+              type="button"
+              onClick={handleExportExcel}
+              disabled={!reportQuery.data || reportQuery.isFetching}
+            >
+              <Download size={14} />
+              Import Excel
+            </button>
+            <button className="btn-secondary" type="button" onClick={handlePrint} disabled={!reportQuery.data}>
+              <Printer size={14} />
+              PDF/In
+            </button>
+            {canManage && (
+              <button
+                className={showHidden ? "btn-secondary active" : "btn-secondary"}
+                type="button"
+                onClick={() => setShowHidden((value) => !value)}
+                disabled={!showHidden && hiddenKeys.size === 0}
+                title="Quản lý dòng ẩn"
+              >
+                <Eye size={14} />
+                {showHidden ? "Ẩn lại dòng đã ẩn" : `Hiện dòng đã ẩn${hiddenKeys.size ? ` (${hiddenKeys.size})` : ""}`}
+              </button>
+            )}
+            <button className="btn-secondary" type="button" onClick={() => reportQuery.refetch()}>
+              <RefreshCw size={14} />
+              Làm mới
+            </button>
+          </div>
+        )}
       </div>
 
-      <FinancialStatementFilterBar
-        filters={filters}
-        loading={reportQuery.isFetching}
-        onChange={setFilters}
-        onReload={() => reportQuery.refetch()}
-      />
+      {!isRatios && !isCondensed && (
+        <FinancialStatementFilterBar
+          filters={filters}
+          loading={reportQuery.isFetching}
+          onChange={setFilters}
+          onReload={() => reportQuery.refetch()}
+        />
+      )}
 
       <div className="fs-tabs" role="tablist" aria-label="Báo cáo tài chính">
         {REPORT_TABS.map((tab) => (
@@ -180,15 +281,45 @@ export function FinancialStatementsPage() {
             key={tab.code}
             type="button"
             role="tab"
-            aria-selected={activeCode === tab.code}
-            className={activeCode === tab.code ? "active" : ""}
-            onClick={() => setActiveCode(tab.code)}
+            aria-selected={!isRatios && !isCondensed && activeCode === tab.code}
+            className={!isRatios && !isCondensed && activeCode === tab.code ? "active" : ""}
+            onClick={() => {
+              setIsRatios(false);
+              setIsCondensed(false);
+              setActiveCode(tab.code);
+            }}
             title={tab.title}
           >
             <span>{tab.label}</span>
             {savedCounts.get(tab.code) ? <em>{savedCounts.get(tab.code)}</em> : null}
           </button>
         ))}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isCondensed}
+          className={isCondensed ? "active" : ""}
+          onClick={() => {
+            setIsRatios(false);
+            setIsCondensed(true);
+          }}
+          title={CONDENSED_TITLE}
+        >
+          <span>CĐKT rút gọn</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isRatios}
+          className={isRatios ? "active" : ""}
+          onClick={() => {
+            setIsCondensed(false);
+            setIsRatios(true);
+          }}
+          title="Chỉ tiêu và Tỷ số tài chính"
+        >
+          <span>Chỉ tiêu &amp; Tỷ số</span>
+        </button>
       </div>
 
       {catalogQuery.isError && (
@@ -198,12 +329,21 @@ export function FinancialStatementsPage() {
         </div>
       )}
 
-      <FinancialStatementGrid
-        report={reportQuery.data ?? null}
-        loading={reportQuery.isFetching}
-        error={error}
-        onRetry={() => reportQuery.refetch()}
-      />
+      {isCondensed ? (
+        <CondensedBalanceSheetTab currentUser={currentUser} />
+      ) : isRatios ? (
+        <FinancialRatiosTab currentUser={currentUser} />
+      ) : (
+        <FinancialStatementGrid
+          report={reportQuery.data ?? null}
+          loading={reportQuery.isFetching}
+          error={error}
+          onRetry={() => reportQuery.refetch()}
+          hiddenKeys={hiddenKeys}
+          showHidden={canManage && showHidden}
+          onToggleHide={canManage ? toggleHide : undefined}
+        />
+      )}
     </div>
   );
 }

@@ -175,6 +175,11 @@ export type Datasource = {
   trust_server_certificate: boolean;
   is_active: boolean;
   has_secret: boolean;
+  connection_type: "direct" | "cloudflare_tunnel";
+  tunnel_hostname: string | null;
+  tunnel_local_port: number | null;
+  tunnel_access_client_id: string | null;
+  has_tunnel_token: boolean;
 };
 
 export type Report = {
@@ -376,6 +381,10 @@ export type DatasourceCreate = {
   use_windows_auth: boolean;
   encrypt_connection: boolean;
   trust_server_certificate: boolean;
+  connection_type?: "direct" | "cloudflare_tunnel";
+  tunnel_hostname?: string | null;
+  tunnel_access_client_id?: string | null;
+  tunnel_access_token_secret?: string | null;
 };
 
 export function listDatasources(tenantId?: string) {
@@ -404,6 +413,14 @@ export function updateDatasource(id: string, payload: DatasourceUpdate, tenantId
 export function deleteDatasource(id: string, tenantId?: string) {
   const qs = tenantId ? `?tenant_id=${tenantId}` : "";
   return apiFetch<void>(`/datasources/${id}${qs}`, { method: "DELETE" });
+}
+
+export function activateDatasource(id: string, tenantId?: string) {
+  const qs = tenantId ? `?tenant_id=${tenantId}` : "";
+  return apiFetch<Datasource>(`/datasources/${id}/activate${qs}`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export function testDatasource(datasourceId: string, tenantId?: string) {

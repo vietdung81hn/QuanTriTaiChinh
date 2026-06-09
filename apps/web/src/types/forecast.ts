@@ -13,6 +13,7 @@ export type ForecastDataRowOut = {
   amounts: Record<number, string>; // period_key (YYYYMM) → planned (cached value)
   actuals: Record<number, string>; // period_key (YYYYMM) → actual
   formulas?: Record<number, string>; // period_key → Excel formula "=…" for KH cells
+  flow_type?: "thu" | "chi" | null;
 };
 
 export type ForecastSumRowOut = {
@@ -43,6 +44,7 @@ export type ForecastCustomRowOut = {
   formulas?: Record<number, string>;
   actuals?: Record<number, string>; // period_key → manual TT value
   actual_formulas?: Record<number, string>; // period_key → Excel formula for TT cell
+  flow_type?: "thu" | "chi" | null;
 };
 
 export type ForecastRowOut = ForecastDataRowOut | ForecastSumRowOut | ForecastFormulaRowOut | ForecastCustomRowOut;
@@ -65,6 +67,7 @@ export type DataRow = {
   amounts: Record<number, number>; // period_key (YYYYMM) → planned (cached value)
   actuals: Record<number, number>; // period_key (YYYYMM) → actual
   formulas: Record<number, string>; // period_key → Excel formula "=…" for KH cells
+  flowType?: "thu" | "chi" | null; // optional per-row override; falls back to group SUM flow
 };
 
 export type SumRow = {
@@ -95,6 +98,7 @@ export type CustomRow = {
   formulas: Record<number, string>;
   actuals: Record<number, number>; // period_key → manual TT value
   actualFormulas: Record<number, string>; // period_key → Excel formula for TT cell
+  flowType?: "thu" | "chi" | null; // optional per-row override; falls back to group SUM flow
 };
 
 export type ForecastRow = DataRow | SumRow | FormulaRow | CustomRow;

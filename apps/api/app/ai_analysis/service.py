@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.ai_analysis import tools as tool_registry
 from app.ai_analysis.models import AiConversation, AiMessage, TenantAiSettings, TenantLlmConfig
+from app.ai_analysis.report_prompts import get_report_prompt
 from app.ai_analysis.providers import DEFAULT_MODELS, get_adapter
 from app.ai_analysis.providers.base import ChatResult, LlmAdapter, ToolCall, ToolSpec
 from app.audit import hooks as audit_hooks
@@ -134,9 +135,14 @@ def _build_system_prompt(user_text: str, page_context: dict[str, Any] | None) ->
 
     is_help = _is_help_request(user_text)
     system = HELP_SYSTEM_PROMPT if is_help else ANALYSIS_SYSTEM_PROMPT
+    # Per-report prompt engine: a specialist persona for the Financial Statements tab in view.
+    if not is_help and page_context and page_context.get("report") == "financial_statements":
+        report_prompt = get_report_prompt(page_context.get("report_code"))
+        if report_prompt:
+            system += "\n\n" + report_prompt.persona
     prompt_context = _page_context_for_prompt(page_context, include_charts=not is_help)
     if prompt_context:
-        label = "Ngữ cảnh màn hình người dùng đang xem" if is_help else "Ngữ cảnh trang người dùng đang xem (gợi ý kỳ/báo cáo mặc định)"
+        label = "Ngữ cảnh màn hình người dùng đang xem" if is_help else "Ngữ cảnh báo cáo đang xem (gợi ý kỳ/báo cáo mặc định)"
         system += f"\n\n{label}: {json.dumps(prompt_context, ensure_ascii=False)}"
     return system, not is_help
 

@@ -3,6 +3,7 @@ import type {
   AccountConfigItem,
   AccountInfo,
   BreakEvenOut,
+  CorrespondingAccountInfo,
   CostType,
   DashboardOut,
   ExpenseItemInfo,
@@ -56,12 +57,32 @@ export function searchAccounts(q: string, tenantId?: string) {
   return apiFetch<AccountInfo[]>(`/financial/accounts/search${toQuery({ q, tenant_id: tenantId })}`);
 }
 
+export function fetchCorrespondingAccounts(code: string, year: number, includeChildren: boolean, tenantId?: string) {
+  return apiFetch<CorrespondingAccountInfo[]>(
+    `/financial/accounts/corresponding${toQuery({ code, year, include_children: includeChildren ? "true" : "false", tenant_id: tenantId })}`,
+  );
+}
+
 export function fetchExpenseItemTree(tenantId?: string) {
   return apiFetch<ExpenseItemInfo[]>(`/financial/expense-items/tree${toQuery({ tenant_id: tenantId })}`);
 }
 
-export function fetchDashboard(planId: string, tenantId?: string) {
-  return apiFetch<DashboardOut>(`/financial/dashboard${toQuery({ plan_id: planId, tenant_id: tenantId })}`);
+export function fetchDashboard(
+  fromYear: number,
+  fromMonth: number,
+  toYear: number,
+  toMonth: number,
+  tenantId?: string,
+) {
+  return apiFetch<DashboardOut>(
+    `/financial/dashboard${toQuery({
+      from_year: fromYear,
+      from_month: fromMonth,
+      to_year: toYear,
+      to_month: toMonth,
+      tenant_id: tenantId,
+    })}`,
+  );
 }
 
 export function fetchBreakEven(planId: string, tenantId?: string) {

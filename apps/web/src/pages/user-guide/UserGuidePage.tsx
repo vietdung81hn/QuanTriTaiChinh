@@ -5,6 +5,7 @@ import { DebtGuide } from "./DebtGuide";
 import { FinancialGuide } from "./FinancialGuide";
 import { ForecastGuide } from "./ForecastGuide";
 import { MarketingAnalyticsGuide } from "./MarketingAnalyticsGuide";
+import { DatasourceSetupGuide } from "./DatasourceSetupGuide";
 
 export function UserGuidePage() {
   return (
@@ -35,6 +36,7 @@ export function UserGuidePage() {
           <Route path="du-bao-dong-tien" element={<ForecastGuide />} />
           <Route path="phan-tich-tai-chinh" element={<FinancialGuide />} />
           <Route path="marketing-analytics" element={<MarketingAnalyticsGuide />} />
+          <Route path="ket-noi-csdl" element={<DatasourceSetupGuide />} />
         </Routes>
       </div>
     </div>

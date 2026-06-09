@@ -55,6 +55,8 @@ def _execute_rows(conn: Any, sql: str, params: tuple[Any, ...]) -> list[dict[str
     except Exception as exc:
         code = _classify_sql_error(exc)
         raise AppError("SQL Server report query failed", status_code=502, code=code) from None
+    finally:
+        cursor.close()
 
 
 def _classify_sql_error(exc: Exception) -> str:
