@@ -182,6 +182,7 @@ export function DebtPlanTab({ tenantId }: Props) {
               <th>Hạng mục</th>
               <th>Nội dung</th>
               <th>Số tiền (VND)</th>
+              <th>Nguyên tệ</th>
               <th>Tiền tệ</th>
               <th>Ngày phát sinh</th>
               <th>Ngày đến hạn</th>
@@ -193,10 +194,10 @@ export function DebtPlanTab({ tenantId }: Props) {
           </thead>
           <tbody>
             {listQuery.isLoading ? (
-              <tr><td colSpan={14} className="table-empty">Đang tải...</td></tr>
+              <tr><td colSpan={15} className="table-empty">Đang tải...</td></tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={14} className="table-empty">
+                <td colSpan={15} className="table-empty">
                   <div className="table-empty-icon">📋</div>
                   Chưa có kế hoạch nào — bấm "+ Thêm kế hoạch" để bắt đầu
                 </td>
@@ -224,6 +225,7 @@ export function DebtPlanTab({ tenantId }: Props) {
                     <td>{p.expense_item_name ?? "—"}</td>
                     <td className="cell-desc">{p.description}</td>
                     <td>{formatVND(p.amount_vnd)}</td>
+                    <td className="nowrap">{Number(p.amount_original ?? 0).toLocaleString("vi-VN")}</td>
                     <td>{p.currency}</td>
                     <td className="nowrap">{formatDate(p.issue_date)}</td>
                     <td className="nowrap">{formatDate(p.due_date)}</td>
