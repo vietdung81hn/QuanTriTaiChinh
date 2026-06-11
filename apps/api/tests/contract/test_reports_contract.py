@@ -152,6 +152,107 @@ def _seed_report_builder_user(db_session: Session) -> User:
     return actor
 
 
+def _seed_view_only_user(db_session: Session) -> User:
+    """Tenant user that can VIEW report builder reports but has no report_builder.edit."""
+    tenant_id = uuid4()
+    user_id = uuid4()
+    role_id = uuid4()
+    view_permission_id = uuid4()
+
+    db_session.execute(
+        text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Viewer Report Tenant', 'viewer-report-tenant')"),
+        {"id": tenant_id},
+    )
+    db_session.execute(text("SELECT set_config('app.tenant_id', :tenant_id, true)"), {"tenant_id": str(tenant_id)})
+    db_session.execute(
+        text(
+            """
+            INSERT INTO users (id, tenant_id, email, full_name, password_hash)
+            VALUES (:id, :tenant_id, 'report-viewer@example.com', 'Report Viewer', 'hash')
+            """
+        ),
+        {"id": user_id, "tenant_id": tenant_id},
+    )
+    db_session.execute(
+        text("INSERT INTO roles (id, tenant_id, key, name) VALUES (:id, :tenant_id, 'report_viewer', 'Report Viewer')"),
+        {"id": role_id, "tenant_id": tenant_id},
+    )
+    db_session.execute(
+        text("INSERT INTO permissions (id, key, description) VALUES (:id, 'report_builder.view', 'View report builder')"),
+        {"id": view_permission_id},
+    )
+    db_session.execute(
+        text("INSERT INTO role_permissions (tenant_id, role_id, permission_id) VALUES (:tenant_id, :role_id, :permission_id)"),
+        {"tenant_id": tenant_id, "role_id": role_id, "permission_id": view_permission_id},
+    )
+    db_session.execute(
+        text("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:tenant_id, :user_id, :role_id)"),
+        {"tenant_id": tenant_id, "user_id": user_id, "role_id": role_id},
+    )
+    db_session.flush()
+    actor = db_session.get(User, user_id)
+    assert actor is not None
+    return actor
+
+
+def _seed_supplemental_template(db_session: Session, tenant_id, key: str) -> None:
+    """Tenant-scoped report whose required_permission is report_builder.view (viewable by both seeded users)."""
+    db_session.execute(
+        text(
+            """
+            INSERT INTO report_templates (id, tenant_id, key, name, scope, required_permission, definition, version)
+            VALUES (:id, :tenant_id, :key, :key, 'tenant', 'report_builder.view',
+                    '{"datasets": [], "filters": [], "visuals": [], "layout": {}}', 1)
+            """
+        ),
+        {"id": uuid4(), "tenant_id": tenant_id, "key": key},
+    )
+    db_session.flush()
+
+
+def test_supplemental_data_editor_can_upsert_and_delete(db_session: Session) -> None:
+    actor = _seed_report_builder_user(db_session)
+    settings = get_settings()
+    _seed_supplemental_template(db_session, actor.tenant_id, "supp_report")
+
+    with _client(db_session, actor) as client:
+        client.cookies.set(settings.csrf_cookie_name, "csrf")
+        put = client.put(
+            "/reports/supp_report/supplemental",
+            headers={"X-CSRF-Token": "csrf"},
+            json={"scope": "row", "row_key": "r1", "period": "2026-01", "data": {"note": "x"}},
+        )
+        assert put.status_code == 200
+        entry_id = put.json()["id"]
+
+        delete = client.delete(f"/reports/supplemental/{entry_id}", headers={"X-CSRF-Token": "csrf"})
+        assert delete.status_code == 204
+
+
+def test_supplemental_data_blocks_view_only_user(db_session: Session) -> None:
+    """Regression: a user who can VIEW a report must NOT be able to write/delete its supplemental data."""
+    actor = _seed_view_only_user(db_session)
+    settings = get_settings()
+    _seed_supplemental_template(db_session, actor.tenant_id, "supp_report")
+
+    with _client(db_session, actor) as client:
+        # Read access is allowed.
+        assert client.get("/reports/supp_report/supplemental").status_code == 200
+
+        client.cookies.set(settings.csrf_cookie_name, "csrf")
+        put = client.put(
+            "/reports/supp_report/supplemental",
+            headers={"X-CSRF-Token": "csrf"},
+            json={"scope": "row", "row_key": "r1", "period": "2026-01", "data": {"note": "x"}},
+        )
+        assert put.status_code == 403
+        assert put.json()["error"]["code"] == "forbidden"
+
+        delete = client.delete(f"/reports/supplemental/{uuid4()}", headers={"X-CSRF-Token": "csrf"})
+        assert delete.status_code == 403
+        assert delete.json()["error"]["code"] == "forbidden"
+
+
 def _plan_table_definition(label: str = "Revenue") -> dict:
     return {
         "datasets": {},

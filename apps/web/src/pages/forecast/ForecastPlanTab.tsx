@@ -6,6 +6,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { CustomRow, DataRow, ForecastPlanOut, ForecastRow, FormulaRow, ListItemInfo, SumRow } from "../../types/forecast";
+import { useCan } from "../../lib/CurrentUserContext";
 import {
   deleteForecastPlan,
   fetchForecastPlan,
@@ -322,6 +323,7 @@ type Props = {
 
 export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tenantId }: Props) {
   const qc = useQueryClient();
+  const canEdit = useCan("forecast.edit");
   const [rows, setRows] = useState<ForecastRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -621,55 +623,63 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
       )}
       {/* Toolbar */}
       <div className="forecast-toolbar">
-        <button className="btn btn-outline" onClick={addDataRow}>
-          + Thêm dòng
-        </button>
+        {canEdit && (
+          <button className="btn btn-outline" onClick={addDataRow}>
+            + Thêm dòng
+          </button>
+        )}
         {/* debug: remove after verify */}
         <span style={{ fontSize: 11, color: "#888" }}>
           {listItemsQuery.isLoading && "⏳ Đang tải mã TK..."}
           {listItemsQuery.isError && `❌ Lỗi: ${(listItemsQuery.error as any)?.message}`}
           {listItemsQuery.isSuccess && `✅ ${listItems.length} mã TK`}
         </span>
-        <div ref={addSumMenuRef} style={{ position: "relative" }}>
-          <button
-            className="btn btn-outline btn-outline-purple"
-            onClick={() => setAddSumMenuOpen((v) => !v)}
-          >
-            + Thêm dòng SUM ▾
-          </button>
-          {addSumMenuOpen && (
-            <div className="fc-add-menu">
-              <button
-                className="fc-add-menu-item"
-                onClick={() => { addSumRow(); setAddSumMenuOpen(false); }}
-              >
-                Σ&nbsp; Tổng tự động
-              </button>
-              <button
-                className="fc-add-menu-item"
-                onClick={() => { addFormulaRow(); setAddSumMenuOpen(false); }}
-              >
-                ƒ&nbsp; Công thức (+-×÷)
-              </button>
-              <button
-                className="fc-add-menu-item"
-                onClick={() => { addCustomRow(); setAddSumMenuOpen(false); }}
-              >
-                ✎&nbsp; Dòng tùy chỉnh
-              </button>
-            </div>
-          )}
-        </div>
+        {canEdit && (
+          <div ref={addSumMenuRef} style={{ position: "relative" }}>
+            <button
+              className="btn btn-outline btn-outline-purple"
+              onClick={() => setAddSumMenuOpen((v) => !v)}
+            >
+              + Thêm dòng SUM ▾
+            </button>
+            {addSumMenuOpen && (
+              <div className="fc-add-menu">
+                <button
+                  className="fc-add-menu-item"
+                  onClick={() => { addSumRow(); setAddSumMenuOpen(false); }}
+                >
+                  Σ&nbsp; Tổng tự động
+                </button>
+                <button
+                  className="fc-add-menu-item"
+                  onClick={() => { addFormulaRow(); setAddSumMenuOpen(false); }}
+                >
+                  ƒ&nbsp; Công thức (+-×÷)
+                </button>
+                <button
+                  className="fc-add-menu-item"
+                  onClick={() => { addCustomRow(); setAddSumMenuOpen(false); }}
+                >
+                  ✎&nbsp; Dòng tùy chỉnh
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <div style={{ flex: 1 }} />
         <button className="btn btn-outline" onClick={() => qc.invalidateQueries({ queryKey: ["forecast-plan", startYear, startMonth, endYear, endMonth, tenantId] })}>
           Làm mới
         </button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? "Đang lưu..." : "Lưu kế hoạch"}
-        </button>
-        <button className="btn btn-danger" onClick={handleDelete} disabled={deleting}>
-          Xóa dữ liệu
-        </button>
+        {canEdit && (
+          <>
+            <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+              {saving ? "Đang lưu..." : "Lưu kế hoạch"}
+            </button>
+            <button className="btn btn-danger" onClick={handleDelete} disabled={deleting}>
+              Xóa dữ liệu
+            </button>
+          </>
+        )}
       </div>
 
       {error && <div className="error-msg" style={{ marginBottom: 8 }}>{error}</div>}
@@ -735,6 +745,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     periods={periods}
                     listItems={listItems}
                     khResults={khResults}
+                    canEdit={canEdit}
                     onChangeItem={(id, name) =>
                       updateDataRow(row.id, { listItemId: id, listItemName: name })
                     }
@@ -764,6 +775,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     periods={periods}
                     khResults={khResults}
                     ttResults={ttResults}
+                    canEdit={canEdit}
                     onLabelChange={(label) => updateCustomRow(row.id, { label })}
                     onFlowTypeChange={(ft) => updateCustomRow(row.id, { flowType: ft })}
                     onCommitCell={(periodKey, text) => setCell(row.id, periodKey, 0, text)}
@@ -786,6 +798,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     periods={periods}
                     amounts={formulaAmounts}
                     otherRows={rows.filter((r) => r.id !== row.id)}
+                    canEdit={canEdit}
                     onUpdate={(patch) => updateFormulaRow(row.id, patch)}
                     onRemove={() => removeRow(row.id)}
                   />
@@ -805,6 +818,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
                     periods={periods}
                     sums={sums}
                     selectableRows={rows.filter((r): r is DataRow | CustomRow => r.rowType === "data" || r.rowType === "custom")}
+                    canEdit={canEdit}
                     onLabelChange={(label) => updateSumRow(row.id, { label })}
                     onFlowTypeChange={(ft) => updateSumRow(row.id, { flowType: ft })}
                     onToggleExclude={(rowId) =>
@@ -834,6 +848,7 @@ type DataRowProps = {
   periods: Period[];
   listItems: ListItemInfo[];
   khResults: Record<number, CellResult>;
+  canEdit: boolean;
   onChangeItem: (id: string, name: string) => void;
   onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onCommitCell: (periodKey: number, text: string) => void;
@@ -841,34 +856,36 @@ type DataRowProps = {
 };
 
 /** A KH cell: shows the computed value (or error) when blurred, the editable text when focused. */
-function KhCell({ formula, amount, result, onCommit }: {
+function KhCell({ formula, amount, result, onCommit, readOnly = false }: {
   formula: string | undefined;
   amount: number;
   result: CellResult;
   onCommit: (text: string) => void;
+  readOnly?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState("");
   const hasFormula = isFormula(formula);
   const editText = hasFormula ? (formula as string) : amount ? fmt(amount) : "";
   const display = result.error ? result.error : result.value ? fmt(result.value) : "";
-  const shown = focused ? draft : display;
+  const shown = focused && !readOnly ? draft : display;
   return (
     <input
       type="text"
       className={`forecast-amount-input${result.error ? " forecast-cell-error" : ""}${hasFormula ? " forecast-cell-has-formula" : ""}`}
       value={shown}
       size={Math.max(5, shown.length + 1)}
+      readOnly={readOnly}
       title={hasFormula ? (formula as string) : undefined}
-      onFocus={(e) => { setDraft(editText); setFocused(true); const t = e.currentTarget; setTimeout(() => t.select(), 0); }}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { setFocused(false); onCommit(draft); }}
-      placeholder="0"
+      onFocus={readOnly ? undefined : (e) => { setDraft(editText); setFocused(true); const t = e.currentTarget; setTimeout(() => t.select(), 0); }}
+      onChange={readOnly ? undefined : (e) => setDraft(e.target.value)}
+      onBlur={readOnly ? undefined : () => { setFocused(false); onCommit(draft); }}
+      placeholder={readOnly ? "" : "0"}
     />
   );
 }
 
-function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeItem, onFlowTypeChange, onCommitCell, onRemove }: DataRowProps) {
+function DataRowComp({ row, rowNumber, periods, listItems, khResults, canEdit, onChangeItem, onFlowTypeChange, onCommitCell, onRemove }: DataRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -879,20 +896,26 @@ function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeIt
       <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
-          <ListItemDropdown value={row.listItemId} items={listItems} onChange={onChangeItem} />
+          {canEdit && <span className="drag-handle" {...attributes} {...listeners}>⠿</span>}
+          {canEdit ? (
+            <ListItemDropdown value={row.listItemId} items={listItems} onChange={onChangeItem} />
+          ) : (
+            <span className="forecast-label-static">{row.listItemName || row.listItemId || "—"}</span>
+          )}
           <div className="flow-type-toggle">
             <button
               type="button"
               className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "thu" ? null : "thu")}
               title="Đánh dấu dòng này là Thu"
+              disabled={!canEdit}
             >Thu</button>
             <button
               type="button"
               className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "chi" ? null : "chi")}
               title="Đánh dấu dòng này là Chi"
+              disabled={!canEdit}
             >Chi</button>
           </div>
         </div>
@@ -911,6 +934,7 @@ function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeIt
                 amount={row.amounts[pk] ?? 0}
                 result={result}
                 onCommit={(text) => onCommitCell(pk, text)}
+                readOnly={!canEdit}
               />
             </td>
             <td className="forecast-cell-tt">
@@ -926,9 +950,11 @@ function DataRowComp({ row, rowNumber, periods, listItems, khResults, onChangeIt
         );
       })}
       <td className="forecast-col-action">
-        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
-          ✕
-        </button>
+        {canEdit && (
+          <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
+            ✕
+          </button>
+        )}
       </td>
     </tr>
   );
@@ -940,6 +966,7 @@ type CustomRowProps = {
   periods: Period[];
   khResults: Record<number, CellResult>;
   ttResults: Record<number, CellResult>;
+  canEdit: boolean;
   onLabelChange: (label: string) => void;
   onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onCommitCell: (periodKey: number, text: string) => void;
@@ -947,7 +974,7 @@ type CustomRowProps = {
   onRemove: () => void;
 };
 
-function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelChange, onFlowTypeChange, onCommitCell, onCommitTtCell, onRemove }: CustomRowProps) {
+function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, canEdit, onLabelChange, onFlowTypeChange, onCommitCell, onCommitTtCell, onRemove }: CustomRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <tr
@@ -958,13 +985,14 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
       <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
+          {canEdit && <span className="drag-handle" {...attributes} {...listeners}>⠿</span>}
           <input
             type="text"
             className="forecast-label-input"
             value={row.label}
             onChange={(e) => onLabelChange(e.target.value)}
             placeholder="Tên dòng"
+            readOnly={!canEdit}
           />
           <div className="flow-type-toggle">
             <button
@@ -972,12 +1000,14 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
               className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "thu" ? null : "thu")}
               title="Đánh dấu dòng này là Thu"
+              disabled={!canEdit}
             >Thu</button>
             <button
               type="button"
               className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "chi" ? null : "chi")}
               title="Đánh dấu dòng này là Chi"
+              disabled={!canEdit}
             >Chi</button>
           </div>
         </div>
@@ -997,6 +1027,7 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
                 amount={row.amounts[pk] ?? 0}
                 result={khResult}
                 onCommit={(text) => onCommitCell(pk, text)}
+                readOnly={!canEdit}
               />
             </td>
             <td className="forecast-cell-tt">
@@ -1005,6 +1036,7 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
                 amount={row.actuals[pk] ?? 0}
                 result={ttResult}
                 onCommit={(text) => onCommitTtCell(pk, text)}
+                readOnly={!canEdit}
               />
             </td>
             <td className={`forecast-cell-cl${cl > 0 ? " forecast-variance-pos" : cl < 0 ? " forecast-variance-neg" : ""}`}>
@@ -1017,9 +1049,11 @@ function CustomRowComp({ row, rowNumber, periods, khResults, ttResults, onLabelC
         );
       })}
       <td className="forecast-col-action">
-        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
-          ✕
-        </button>
+        {canEdit && (
+          <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
+            ✕
+          </button>
+        )}
       </td>
     </tr>
   );
@@ -1031,13 +1065,14 @@ type SumRowProps = {
   periods: Period[];
   sums: Record<number, { kh: number; tt: number }>;
   selectableRows: (DataRow | CustomRow)[];
+  canEdit: boolean;
   onLabelChange: (label: string) => void;
   onFlowTypeChange: (ft: "thu" | "chi" | null) => void;
   onToggleExclude: (rowId: string) => void;
   onRemove: () => void;
 };
 
-function SumRowComp({ row, rowNumber, periods, sums, selectableRows, onLabelChange, onFlowTypeChange, onToggleExclude, onRemove }: SumRowProps) {
+function SumRowComp({ row, rowNumber, periods, sums, selectableRows, canEdit, onLabelChange, onFlowTypeChange, onToggleExclude, onRemove }: SumRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   const [showConfig, setShowConfig] = useState(false);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
@@ -1116,13 +1151,14 @@ function SumRowComp({ row, rowNumber, periods, sums, selectableRows, onLabelChan
       <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
+          {canEdit && <span className="drag-handle" {...attributes} {...listeners}>⠿</span>}
           <span className="sum-sigma">Σ</span>
           <input
             type="text"
             className="forecast-label-input"
             value={row.label}
             onChange={(e) => onLabelChange(e.target.value)}
+            readOnly={!canEdit}
           />
           <div className="flow-type-toggle">
             <button
@@ -1130,23 +1166,27 @@ function SumRowComp({ row, rowNumber, periods, sums, selectableRows, onLabelChan
               className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "thu" ? null : "thu")}
               title="Đánh dấu là Thu"
+              disabled={!canEdit}
             >Thu</button>
             <button
               type="button"
               className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
               onClick={() => onFlowTypeChange(row.flowType === "chi" ? null : "chi")}
               title="Đánh dấu là Chi"
+              disabled={!canEdit}
             >Chi</button>
           </div>
-          <button
-            ref={btnRef}
-            type="button"
-            className="forecast-config-btn"
-            onClick={() => showConfig ? setShowConfig(false) : openConfig()}
-            title="Cấu hình dòng SUM"
-          >
-            ⚙
-          </button>
+          {canEdit && (
+            <button
+              ref={btnRef}
+              type="button"
+              className="forecast-config-btn"
+              onClick={() => showConfig ? setShowConfig(false) : openConfig()}
+              title="Cấu hình dòng SUM"
+            >
+              ⚙
+            </button>
+          )}
           {popup}
         </div>
       </td>
@@ -1172,9 +1212,11 @@ function SumRowComp({ row, rowNumber, periods, sums, selectableRows, onLabelChan
         );
       })}
       <td className="forecast-col-action">
-        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
-          ✕
-        </button>
+        {canEdit && (
+          <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xóa dòng">
+            ✕
+          </button>
+        )}
       </td>
     </tr>
   );
@@ -1186,11 +1228,12 @@ type FormulaRowProps = {
   periods: Period[];
   amounts: Record<number, { kh: number; tt: number }>;
   otherRows: ForecastRow[];
+  canEdit: boolean;
   onUpdate: (patch: Partial<FormulaRow>) => void;
   onRemove: () => void;
 };
 
-function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate, onRemove }: FormulaRowProps) {
+function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, canEdit, onUpdate, onRemove }: FormulaRowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   const [showConfig, setShowConfig] = useState(false);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
@@ -1317,7 +1360,7 @@ function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate,
       <td className="forecast-col-gutter">{rowNumber}</td>
       <td className="forecast-col-label">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span className="drag-handle" {...attributes} {...listeners}>⠿</span>
+          {canEdit && <span className="drag-handle" {...attributes} {...listeners}>⠿</span>}
           <span className="formula-sigma">f</span>
           <span className="forecast-formula-label">{row.label || "(cong thuc)"}</span>
           <div className="flow-type-toggle">
@@ -1326,15 +1369,19 @@ function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate,
               className={`flow-type-btn${row.flowType === "thu" ? " active-thu" : ""}`}
               onClick={() => onUpdate({ flowType: row.flowType === "thu" ? null : "thu" })}
               title="Đánh dấu dòng này là Thu"
+              disabled={!canEdit}
             >Thu</button>
             <button
               type="button"
               className={`flow-type-btn${row.flowType === "chi" ? " active-chi" : ""}`}
               onClick={() => onUpdate({ flowType: row.flowType === "chi" ? null : "chi" })}
               title="Đánh dấu dòng này là Chi"
+              disabled={!canEdit}
             >Chi</button>
           </div>
-          <button ref={btnRef} type="button" className="forecast-config-btn" onClick={() => showConfig ? setShowConfig(false) : openConfig()} title="Chinh sua cong thuc">✎</button>
+          {canEdit && (
+            <button ref={btnRef} type="button" className="forecast-config-btn" onClick={() => showConfig ? setShowConfig(false) : openConfig()} title="Chinh sua cong thuc">✎</button>
+          )}
           {popup}
         </div>
       </td>
@@ -1352,7 +1399,9 @@ function FormulaRowComp({ row, rowNumber, periods, amounts, otherRows, onUpdate,
         );
       })}
       <td className="forecast-col-action">
-        <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xoa dong">✕</button>
+        {canEdit && (
+          <button type="button" className="forecast-remove-btn" onClick={onRemove} title="Xoa dong">✕</button>
+        )}
       </td>
     </tr>
   );

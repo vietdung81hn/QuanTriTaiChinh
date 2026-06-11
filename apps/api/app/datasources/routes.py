@@ -11,9 +11,17 @@ from app.datasources.schemas import ConnectionTestResult, DatasourceCreate, Data
 from app.datasources.service import DatasourceService
 from app.db.context import set_app_context
 from app.db.session import get_db
+from app.rbac.service import RbacService
 from app.users.models import User
 
 router = APIRouter(tags=["datasources"])
+
+_MANAGE_PERMISSION = "admin.datasource.manage"
+
+
+def _check_manage(db: Session, actor: User) -> None:
+    if not RbacService(db).has_permission(actor, _MANAGE_PERMISSION):
+        raise AppError("Forbidden", status_code=403, code="forbidden")
 
 
 def _get_tid(
@@ -41,6 +49,7 @@ def create_datasource(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ):
+    _check_manage(db, actor)
     result = DatasourceService(db).create(payload, actor, tid)
     db.commit()
     return result
@@ -53,6 +62,7 @@ def test_connection_params(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ):
+    _check_manage(db, actor)
     return DatasourceService(db).test_params(payload, actor, tid)
 
 
@@ -63,6 +73,7 @@ def test_datasource(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ):
+    _check_manage(db, actor)
     result = DatasourceService(db).test(datasource_id, actor, tid)
     db.commit()
     return result
@@ -76,6 +87,7 @@ def update_datasource(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ):
+    _check_manage(db, actor)
     result = DatasourceService(db).update(datasource_id, payload, actor, tid)
     db.commit()
     return result
@@ -88,6 +100,7 @@ def activate_datasource(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ):
+    _check_manage(db, actor)
     result = DatasourceService(db).activate(datasource_id, actor, tid)
     db.commit()
     return result
@@ -100,5 +113,6 @@ def delete_datasource(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> None:
+    _check_manage(db, actor)
     DatasourceService(db).delete(datasource_id, actor, tid)
     db.commit()

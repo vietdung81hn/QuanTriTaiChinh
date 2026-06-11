@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Database, Plus, X } from "lucide-react";
 import { useTenant } from "../../lib/TenantContext";
+import { useCan } from "../../lib/CurrentUserContext";
 import type { AppPortfolio, Campaign } from "../../types/marketing";
 import { createCampaign, fetchApps, fetchCampaigns, updateCampaign } from "./api";
 import { fmtMoney, type CurrencyMode } from "./components/currency";
@@ -81,6 +82,7 @@ type Props = { currency: CurrencyMode };
 
 export function CampaignTab({ currency }: Props) {
   const tenantId = useTenant() || undefined;
+  const canEdit = useCan("marketing.edit");
   const [apps, setApps] = useState<AppPortfolio[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(false);
@@ -132,14 +134,16 @@ export function CampaignTab({ currency }: Props) {
     <div className="flex flex-col gap-4">
       {/* ── Filter / action bar ── */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 flex items-center gap-3 flex-wrap">
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          style={{ height: "auto", background: showForm ? "#4b5563" : "#2563eb" }}
-          className="flex items-center gap-1.5 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors hover:opacity-90"
-        >
-          {showForm ? <X size={14} /> : <Plus size={14} />}
-          {showForm ? "Đóng" : "Thêm Chiến Dịch"}
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            style={{ height: "auto", background: showForm ? "#4b5563" : "#2563eb" }}
+            className="flex items-center gap-1.5 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors hover:opacity-90"
+          >
+            {showForm ? <X size={14} /> : <Plus size={14} />}
+            {showForm ? "Đóng" : "Thêm Chiến Dịch"}
+          </button>
+        )}
 
         <select
           value={statusFilter}
@@ -313,15 +317,21 @@ export function CampaignTab({ currency }: Props) {
                       ) : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      <select
-                        value={c.status}
-                        onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                        className={`text-xs font-semibold rounded-full px-3 py-1 border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-300 ${STATUS_BADGE_CLS[c.status] ?? "bg-gray-100 text-gray-600"}`}
-                      >
-                        {STATUS_ORDER.map((k) => (
-                          <option key={k} value={k}>{STATUS_SHORT[k]}</option>
-                        ))}
-                      </select>
+                      {canEdit ? (
+                        <select
+                          value={c.status}
+                          onChange={(e) => handleStatusChange(c.id, e.target.value)}
+                          className={`text-xs font-semibold rounded-full px-3 py-1 border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-300 ${STATUS_BADGE_CLS[c.status] ?? "bg-gray-100 text-gray-600"}`}
+                        >
+                          {STATUS_ORDER.map((k) => (
+                            <option key={k} value={k}>{STATUS_SHORT[k]}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className={`inline-block text-xs font-semibold rounded-full px-3 py-1 ${STATUS_BADGE_CLS[c.status] ?? "bg-gray-100 text-gray-600"}`}>
+                          {STATUS_SHORT[c.status] ?? c.status}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

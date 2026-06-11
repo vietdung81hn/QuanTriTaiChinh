@@ -175,6 +175,10 @@ class ReportSupplementalDataService:
         if report is None or not self.authz.can_view(user, report):
             raise AppError("Report not found", status_code=404, code="report_not_found")
 
+    def _require_edit(self, user: User) -> None:
+        if not RbacService(self.db).has_permission(user, _BUILDER_EDIT):
+            raise AppError("Forbidden", status_code=403, code="forbidden")
+
     def list_entries(self, report_key: str, user: User, period: str | None = None, tid: UUID | None = None) -> list[ReportSupplementalData]:
         effective_tid = tid or user.tenant_id
         if effective_tid is None:
@@ -193,6 +197,7 @@ class ReportSupplementalDataService:
         if effective_tid is None:
             raise AppError("Tenant context required", status_code=400, code="tenant_context_required")
         self._require_report_access(report_key, user, effective_tid)
+        self._require_edit(user)
         period = payload.period or ""
         row_key = payload.row_key or ""
         existing = self.db.scalar(
@@ -232,6 +237,7 @@ class ReportSupplementalDataService:
     def delete(self, entry_id: UUID, user: User) -> None:
         if user.tenant_id is None:
             raise AppError("Tenant context required", status_code=400, code="tenant_context_required")
+        self._require_edit(user)
         entry = self.db.scalar(
             select(ReportSupplementalData).where(
                 ReportSupplementalData.id == entry_id,

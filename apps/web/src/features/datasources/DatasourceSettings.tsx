@@ -55,9 +55,10 @@ function fromDatasource(ds: Datasource): DatasourceCreate {
 type Props = {
   tenantId: string;
   onTenantCreated?: (tenantId: string, tenantName: string) => void;
+  canManage?: boolean;
 };
 
-export function DatasourceSettings({ tenantId, onTenantCreated }: Props) {
+export function DatasourceSettings({ tenantId, onTenantCreated, canManage = true }: Props) {
   const [items, setItems] = useState<Datasource[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ok" | "error">("loading");
   const [mode, setMode] = useState<Mode>("list");
@@ -221,12 +222,18 @@ export function DatasourceSettings({ tenantId, onTenantCreated }: Props) {
         <h2 style={{ margin: 0 }}>
           {mode === "list" ? "Nguồn Dữ Liệu" : mode === "add" ? addTitle : "Chỉnh Sửa Kết Nối"}
         </h2>
-        {mode === "list" && (
+        {mode === "list" && canManage && (
           <button className="btn-primary" style={{ height: 32, fontSize: 12.5, padding: "0 12px" }} onClick={openAdd}>
             + {isNewCustomer ? "Thêm khách hàng" : "Thêm kết nối"}
           </button>
         )}
       </div>
+
+      {!canManage && (
+        <p className="empty" style={{ marginTop: 0 }}>
+          Bạn chỉ có quyền xem cấu hình nguồn dữ liệu. Liên hệ quản trị viên để thay đổi.
+        </p>
+      )}
 
       {/* List */}
       {mode === "list" && (
@@ -262,7 +269,7 @@ export function DatasourceSettings({ tenantId, onTenantCreated }: Props) {
                     <td style={{ padding: "8px 0" }}>
                       {ds.id === effectiveActiveId ? (
                         <span style={{ color: "#126c57", fontWeight: 600 }}>● Đang dùng</span>
-                      ) : (
+                      ) : canManage ? (
                         <button
                           style={{ height: 26, fontSize: 12, padding: "0 10px", background: "#eef6f3", color: "#126c57", border: "1px solid #b8ddd1", cursor: "pointer" }}
                           onClick={() => handleActivate(ds.id)}
@@ -270,10 +277,12 @@ export function DatasourceSettings({ tenantId, onTenantCreated }: Props) {
                         >
                           {activatingId === ds.id ? "..." : "Kích hoạt"}
                         </button>
+                      ) : (
+                        <span style={{ color: "#687684" }}>—</span>
                       )}
                     </td>
                     <td style={{ padding: "8px 0", textAlign: "right", whiteSpace: "nowrap" }}>
-                      {confirmDeleteId === ds.id ? (
+                      {!canManage ? null : confirmDeleteId === ds.id ? (
                         <span style={{ fontSize: 12 }}>
                           Xóa kết nối này?{" "}
                           <button

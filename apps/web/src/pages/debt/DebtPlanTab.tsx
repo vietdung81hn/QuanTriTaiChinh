@@ -12,6 +12,7 @@ import { DebtPlanSummaryCards } from "./DebtPlanSummaryCards";
 import { DebtPlanFormDialog } from "./components/DebtPlanFormDialog";
 import { DebtPlanImportDialog } from "./components/DebtPlanImportDialog";
 import type { DebtPlan, DebtPlanFilter, DebtPlanStatus } from "../../types/debt";
+import { useCan } from "../../lib/CurrentUserContext";
 import { formatVND } from "../cashflow/utils";
 
 type Props = { tenantId?: string };
@@ -40,6 +41,7 @@ function formatDate(s?: string | null): string {
 
 export function DebtPlanTab({ tenantId }: Props) {
   const qc = useQueryClient();
+  const canEdit = useCan("debt.plans.write");
   const [filter, setFilter] = useState<DebtPlanFilter>(DEFAULT_FILTER);
   const [appliedFilter, setAppliedFilter] = useState<DebtPlanFilter>(DEFAULT_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -150,13 +152,15 @@ export function DebtPlanTab({ tenantId }: Props) {
             <span className="debt-plan-title-info" title="Quản lý kế hoạch thu/chi công nợ">ⓘ</span>
           </h2>
         </div>
-        <div className="debt-plan-actions">
-          <button className="btn btn-outline" onClick={() => setImportOpen(true)}>📥 Import Excel</button>
-          <button className="btn btn-outline" onClick={duplicateSelected} disabled={selectedIds.size === 0}>
-            ↻ Tạo lập lại
-          </button>
-          <button className="btn btn-primary" onClick={openCreate}>+ Thêm kế hoạch</button>
-        </div>
+        {canEdit && (
+          <div className="debt-plan-actions">
+            <button className="btn btn-outline" onClick={() => setImportOpen(true)}>📥 Import Excel</button>
+            <button className="btn btn-outline" onClick={duplicateSelected} disabled={selectedIds.size === 0}>
+              ↻ Tạo lập lại
+            </button>
+            <button className="btn btn-primary" onClick={openCreate}>+ Thêm kế hoạch</button>
+          </div>
+        )}
       </div>
 
       <DebtPlanFilterBar
@@ -174,7 +178,7 @@ export function DebtPlanTab({ tenantId }: Props) {
           <thead>
             <tr>
               <th style={{ width: 36 }}>
-                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+                {canEdit && <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />}
               </th>
               <th>STT</th>
               <th>Loại</th>
@@ -209,11 +213,13 @@ export function DebtPlanTab({ tenantId }: Props) {
                 return (
                   <tr key={p.id}>
                     <td>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(p.id)}
-                        onChange={() => toggleSelect(p.id)}
-                      />
+                      {canEdit && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(p.id)}
+                          onChange={() => toggleSelect(p.id)}
+                        />
+                      )}
                     </td>
                     <td>{seq}</td>
                     <td>
@@ -235,8 +241,12 @@ export function DebtPlanTab({ tenantId }: Props) {
                       <span className={`flow-badge ${s.cls}`}>{s.label}</span>
                     </td>
                     <td className="action-cell">
-                      <button className="icon-btn" onClick={() => openEdit(p)} title="Chỉnh sửa">✎</button>
-                      <button className="icon-btn icon-btn--danger" onClick={() => deletePlan(p.id)} title="Xoá">🗑</button>
+                      {canEdit ? (
+                        <>
+                          <button className="icon-btn" onClick={() => openEdit(p)} title="Chỉnh sửa">✎</button>
+                          <button className="icon-btn icon-btn--danger" onClick={() => deletePlan(p.id)} title="Xoá">🗑</button>
+                        </>
+                      ) : "—"}
                     </td>
                   </tr>
                 );

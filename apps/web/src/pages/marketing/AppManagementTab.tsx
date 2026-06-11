@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Database, Edit, Plus } from "lucide-react";
 import { useTenant } from "../../lib/TenantContext";
+import { useCan } from "../../lib/CurrentUserContext";
 import type { AppPortfolio } from "../../types/marketing";
 import { fetchApps } from "./api";
 import { AppFormDialog } from "./components/AppFormDialog";
@@ -24,6 +25,7 @@ const CATEGORY_BADGE: Record<string, string> = {
 
 export function AppManagementTab() {
   const tenantId = useTenant() || undefined;
+  const canEdit = useCan("marketing.edit");
   const [apps, setApps] = useState<AppPortfolio[]>([]);
   const [loading, setLoading] = useState(false);
   const [appDialog, setAppDialog] = useState<{ open: boolean; editing: AppPortfolio | null }>({
@@ -104,21 +106,25 @@ export function AppManagementTab() {
               placeholder="Lọc theo mã / tên..."
               className="h-9 px-3 text-sm border border-gray-300 rounded-lg w-48 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
-            <button
-              onClick={() => setSyncDialogOpen(true)}
-              title="Tạo nhiều app từ danh sách vật tư bên kế toán"
-              style={{ background: "#fff", color: "#1d4ed8", border: "1px solid #bfdbfe", height: "auto" }}
-              className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg hover:bg-blue-50"
-            >
-              <Database size={14} /> Đồng bộ từ Kế toán
-            </button>
-            <button
-              onClick={() => setAppDialog({ open: true, editing: null })}
-              style={{ background: "#2563eb", color: "#fff", height: "auto" }}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg hover:opacity-90"
-            >
-              <Plus size={14} /> Thêm App
-            </button>
+            {canEdit && (
+              <>
+                <button
+                  onClick={() => setSyncDialogOpen(true)}
+                  title="Tạo nhiều app từ danh sách vật tư bên kế toán"
+                  style={{ background: "#fff", color: "#1d4ed8", border: "1px solid #bfdbfe", height: "auto" }}
+                  className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg hover:bg-blue-50"
+                >
+                  <Database size={14} /> Đồng bộ từ Kế toán
+                </button>
+                <button
+                  onClick={() => setAppDialog({ open: true, editing: null })}
+                  style={{ background: "#2563eb", color: "#fff", height: "auto" }}
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg hover:opacity-90"
+                >
+                  <Plus size={14} /> Thêm App
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -170,14 +176,18 @@ export function AppManagementTab() {
                     {a.notes || "—"}
                   </td>
                   <td className="px-3 py-2.5">
-                    <button
-                      onClick={() => setAppDialog({ open: true, editing: a })}
-                      title="Sửa"
-                      style={{ background: "#fff", color: "#2563eb", border: "1px solid #bfdbfe", height: "auto" }}
-                      className="flex items-center gap-1 px-2 py-1 rounded text-xs hover:bg-blue-50"
-                    >
-                      <Edit size={11} /> Sửa
-                    </button>
+                    {canEdit ? (
+                      <button
+                        onClick={() => setAppDialog({ open: true, editing: a })}
+                        title="Sửa"
+                        style={{ background: "#fff", color: "#2563eb", border: "1px solid #bfdbfe", height: "auto" }}
+                        className="flex items-center gap-1 px-2 py-1 rounded text-xs hover:bg-blue-50"
+                      >
+                        <Edit size={11} /> Sửa
+                      </button>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
                   </td>
                 </tr>
               ))}

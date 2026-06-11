@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Copy, Edit, Layers, Plus, Save, Scale, Trash2, X } from "lucide-react";
 import { useTenant } from "../../lib/TenantContext";
+import { useCan } from "../../lib/CurrentUserContext";
 import type {
   AppPortfolio,
   MarketingScenario,
@@ -71,6 +72,7 @@ function fmtYm(y: number, m: number): string {
 
 export function ScenarioTab({ currency }: Props) {
   const tenantId = useTenant() || undefined;
+  const canEdit = useCan("marketing.edit");
   const [view, setView] = useState<View>("list");
   const [scenarios, setScenarios] = useState<MarketingScenario[]>([]);
   const [apps, setApps] = useState<AppPortfolio[]>([]);
@@ -178,13 +180,15 @@ export function ScenarioTab({ currency }: Props) {
       {view === "list" && (
         <>
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 flex items-center gap-3 flex-wrap">
-            <button
-              onClick={() => { setEditingScenario(null); setShowForm(true); }}
-              style={{ background: "#2563eb", color: "#fff", height: "auto" }}
-              className="flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg hover:opacity-90"
-            >
-              <Plus size={14} /> Tạo Kịch Bản
-            </button>
+            {canEdit && (
+              <button
+                onClick={() => { setEditingScenario(null); setShowForm(true); }}
+                style={{ background: "#2563eb", color: "#fff", height: "auto" }}
+                className="flex items-center gap-1.5 text-sm font-semibold px-4 py-2 rounded-lg hover:opacity-90"
+              >
+                <Plus size={14} /> Tạo Kịch Bản
+              </button>
+            )}
             <span className="text-xs text-gray-500">
               Tích vào ô vuông để chọn 2–4 kịch bản và so sánh.
             </span>
@@ -255,16 +259,21 @@ export function ScenarioTab({ currency }: Props) {
                         name="active-scenario"
                         checked={s.is_active}
                         onChange={() => setActivateTarget(s)}
+                        disabled={!canEdit}
                         className="w-4 h-4"
                       />
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex gap-1">
-                        <ActionBtn icon={<Edit size={12} />} label="Chỉnh sửa Lines" onClick={() => { setEditingLines(s); setView("lines"); }} />
-                        <ActionBtn icon={<Edit size={12} />} label="Sửa metadata" onClick={() => { setEditingScenario(s); setShowForm(true); }} />
-                        <ActionBtn icon={<Copy size={12} />} label="Clone" onClick={() => setCloneTarget(s)} />
-                        <ActionBtn icon={<Trash2 size={12} />} label="Xóa" onClick={() => handleDelete(s)} variant="danger" />
-                      </div>
+                      {canEdit ? (
+                        <div className="flex gap-1">
+                          <ActionBtn icon={<Edit size={12} />} label="Chỉnh sửa Lines" onClick={() => { setEditingLines(s); setView("lines"); }} />
+                          <ActionBtn icon={<Edit size={12} />} label="Sửa metadata" onClick={() => { setEditingScenario(s); setShowForm(true); }} />
+                          <ActionBtn icon={<Copy size={12} />} label="Clone" onClick={() => setCloneTarget(s)} />
+                          <ActionBtn icon={<Trash2 size={12} />} label="Xóa" onClick={() => handleDelete(s)} variant="danger" />
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}

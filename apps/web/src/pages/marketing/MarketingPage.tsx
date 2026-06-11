@@ -9,6 +9,7 @@ import { PerformanceEntryTab } from "./PerformanceEntryTab";
 import { PortfolioTab } from "./PortfolioTab";
 import { ScenarioTab } from "./ScenarioTab";
 import { CurrencyToggle, type CurrencyMode } from "./components/currency";
+import { useCan } from "../../lib/CurrentUserContext";
 
 type Tab = "portfolio" | "performance" | "campaigns" | "scenarios" | "forecast" | "app-management" | "entry";
 type EntryView = "manual" | "import";
@@ -27,6 +28,9 @@ const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
 
 export function MarketingPage() {
+  const canEdit = useCan("marketing.edit");
+  // "Nhập Liệu" is a pure data-entry surface — hide it entirely for view-only users.
+  const tabs = canEdit ? TABS : TABS.filter((t) => t.key !== "entry");
   const [activeTab, setActiveTab] = useState<Tab>("portfolio");
   const [entryView, setEntryView] = useState<EntryView>("manual");
   const [portfolioYear, setPortfolioYear] = useState(CURRENT_YEAR);
@@ -49,7 +53,7 @@ export function MarketingPage() {
           <CurrencyToggle value={currency} onChange={setCurrency} />
         </div>
         <nav className="flex space-x-1 mt-4">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}

@@ -11,6 +11,7 @@ import {
   HelpCircle,
   Key,
   Landmark,
+  LayoutDashboard,
   LineChart,
   LogOut,
   PieChart,
@@ -21,9 +22,11 @@ import {
 import { useMutation } from "@tanstack/react-query";
 
 import { changePassword, CurrentUser, listTenants, selectTenantContext, Tenant } from "../../lib/api";
+import { CurrentUserContext } from "../../lib/CurrentUserContext";
 import { TenantContext } from "../../lib/TenantContext";
 import { PageContext, PageContextValue } from "../../lib/PageContext";
 import { UsersPage } from "../../pages/users/UsersPage";
+import { AdminConsolePage } from "../admin/AdminConsolePage";
 import { AIDrawer } from "../ai-assistant/AIDrawer";
 import { DatasourceSettings } from "../datasources/DatasourceSettings";
 import { LLMSettings } from "../datasources/LLMSettings";
@@ -46,6 +49,7 @@ type NavItem = {
   disabled?: boolean;
   match?: string;
   requiredAny?: string[];
+  internalOnly?: boolean;
 };
 
 const KINH_DOANH: NavItem[] = [
@@ -64,8 +68,9 @@ const KINH_DOANH: NavItem[] = [
 ];
 
 const QUAN_TRI: NavItem[] = [
+  { to: "/quan-tri", label: "Bảng Điều Khiển", icon: <LayoutDashboard size={15} />, match: "/quan-tri", internalOnly: true },
   { to: "/users", label: "Quản Lý Quyền", icon: <Shield size={15} />, match: "/users" },
-  { to: "/cau-hinh", label: "Cấu Hình", icon: <Database size={15} />, match: "/cau-hinh" },
+  { to: "/cau-hinh", label: "Cấu Hình", icon: <Database size={15} />, match: "/cau-hinh", requiredAny: ["admin.datasource.manage", "ai_analysis.configure"] },
   { to: "/ho-tro", label: "Bản Quyền và Hỗ Trợ", icon: <HelpCircle size={15} />, disabled: true },
 ];
 
@@ -115,6 +120,7 @@ function GuideSubmenu({ currentPath, collapsed }: { currentPath: string; collaps
 }
 
 function canAccessNavItem(user: CurrentUser, item: NavItem): boolean {
+  if (item.internalOnly) return user.is_internal_admin;
   if (!item.requiredAny?.length) return true;
   if (user.is_internal_admin) return true;
   return item.requiredAny.some((permission) => user.permissions.includes(permission));
@@ -206,6 +212,8 @@ export function AppShell({ user, onLogout, children }: Props) {
   const isFinancialStatements = path.startsWith("/bao-cao-tai-chinh");
   const isMarketing = path.startsWith("/marketing");
   const isUsers = path.startsWith("/users");
+  const canManageDatasource = user.is_internal_admin || user.permissions.includes("admin.datasource.manage");
+  const isQuanTri = path.startsWith("/quan-tri");
   const isCauHinh = path.startsWith("/cau-hinh");
   const isUserGuide = path.startsWith("/huong-dan");
 
@@ -367,6 +375,7 @@ export function AppShell({ user, onLogout, children }: Props) {
       </aside>
 
       <main className="content">
+        <CurrentUserContext.Provider value={user}>
         <TenantContext.Provider value={confirmedTenant}>
         <PageContext.Provider value={{ context: pageCtx, setContext: setPageCtx, charts, registerChart, unregisterChart }}>
         {isUserGuide ? (
@@ -377,6 +386,10 @@ export function AppShell({ user, onLogout, children }: Props) {
           ) : (
             children
           )
+        ) : isQuanTri ? (
+          <div style={{ padding: 24 }}>
+            <AdminConsolePage user={user} />
+          </div>
         ) : isUsers ? (
           <UsersPage tenantId={confirmedTenant} currentUser={user} />
         ) : isCauHinh ? (
@@ -396,7 +409,7 @@ export function AppShell({ user, onLogout, children }: Props) {
               </button>
             </div>
             {cauHinhTab === "datasource" ? (
-              <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} />
+              <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} canManage={canManageDatasource} />
             ) : (
               <LLMSettings tenantId={confirmedTenant || undefined} />
             )}
@@ -404,7 +417,7 @@ export function AppShell({ user, onLogout, children }: Props) {
         ) : (
           <div className="default-grid">
             <ReportNavigation tenantId={confirmedTenant} />
-            <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} />
+            <DatasourceSettings tenantId={confirmedTenant} onTenantCreated={handleTenantCreated} canManage={canManageDatasource} />
           </div>
         )}
 
@@ -421,6 +434,7 @@ export function AppShell({ user, onLogout, children }: Props) {
         />
         </PageContext.Provider>
         </TenantContext.Provider>
+        </CurrentUserContext.Provider>
       </main>
     </div>
   );
