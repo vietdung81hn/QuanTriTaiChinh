@@ -15,7 +15,8 @@ logger = logging.getLogger(__name__)
 from app.auth.dependencies import get_current_user
 from app.core.errors import AppError
 from app.datasources.repository import DatasourceRepository
-from app.datasources.sqlserver import SqlServerConnectionConfig, build_connection_string
+from app.datasources.connection import config_from_model
+from app.datasources.sqlserver import build_connection_string
 from app.db.context import set_app_context
 from app.db.session import get_db
 from app.financial.compute import compute_rows, fetch_corresponding_accounts
@@ -31,6 +32,8 @@ from app.financial.schemas import (
     FinancialDataRowIn,
     FinancialFormulaRowIn,
     FinancialPlanOut,
+    FinancialPlanRangeOut,
+    FinancialPlanRangeSaveRequest,
     FinancialPlanSaveRequest,
     FinancialPlanWithRowsOut,
     FlowRowSummary,
@@ -94,12 +97,7 @@ def _get_sql_conn(db: Session, tid: UUID):
         password = get_secret_provider().reveal(
             StoredSecret(secret_ref=ds.secret_ref, encrypted_payload=ds.encrypted_payload)
         )
-    config = SqlServerConnectionConfig(
-        server_host=ds.server_host, port=ds.port, instance_name=ds.instance_name,
-        database_name=ds.database_name, username=ds.username, password=password,
-        use_windows_auth=ds.use_windows_auth, encrypt_connection=ds.encrypt_connection,
-        trust_server_certificate=ds.trust_server_certificate,
-    )
+    config = config_from_model(ds, password)
     try:
         import pyodbc
         return pyodbc.connect(build_connection_string(config), timeout=10)
@@ -256,6 +254,220 @@ def delete_plan(
     plan = _get_plan_or_404(db, plan_id, tid)
     db.delete(plan)
     db.commit()
+
+
+# ---- Plan range (khoảng tháng→tháng, vắt qua nhiều năm) ----
+
+
+def _build_periods(from_year: int, from_month: int, to_year: int, to_month: int):
+    """Chuẩn hoá khoảng (đảo nếu nhập ngược) và liệt kê tháng-trong-khoảng theo từng năm.
+
+    Trả về ((fy, fm, ty, tm), months_by_year) với months_by_year[y] = [tháng...]."""
+    if (from_year, from_month) > (to_year, to_month):
+        from_year, from_month, to_year, to_month = to_year, to_month, from_year, from_month
+    months_by_year: dict[int, list[int]] = {}
+    for y in range(from_year, to_year + 1):
+        m_start = from_month if y == from_year else 1
+        m_end = to_month if y == to_year else 12
+        months_by_year[y] = list(range(m_start, m_end + 1))
+    return (from_year, from_month, to_year, to_month), months_by_year
+
+
+def _compute_plan_range(db, tid, from_year, from_month, to_year, to_month) -> FinancialPlanRangeOut:
+    """Gộp các kế hoạch-năm trong khoảng thành 1 danh sách row hợp nhất, ô keyed period_key.
+
+    Căn hàng giữa các năm theo `name` (đồng nhất với dashboard); thứ tự lấy theo năm sớm nhất."""
+    (fy, fm, ty, tm), months_by_year = _build_periods(from_year, from_month, to_year, to_month)
+    sql_conn = _get_sql_conn(db, tid)
+    tax_rate = Decimal("20.00")
+    unified: dict[str, dict] = {}
+    order: list[str] = []
+    plan_years: set[int] = set()
+    try:
+        # Pass 1: các năm CÓ kế hoạch → dựng cấu trúc hợp nhất + KH (plan) + TT (actual).
+        for y in sorted(months_by_year):
+            plan = db.scalar(
+                select(FinancialPlan).where(
+                    FinancialPlan.tenant_id == str(tid),
+                    FinancialPlan.year == y,
+                )
+            )
+            if plan is None:
+                continue
+            plan_years.add(y)
+            if y == fy:
+                tax_rate = plan.tax_rate
+            db_rows = list(db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan.id)))
+            try:
+                computed = compute_rows(db_rows, y, sql_conn)
+            except Exception:
+                computed = compute_rows(db_rows, y, None)
+            for c in computed:
+                name = c["name"]
+                u = unified.get(name)
+                if u is None:
+                    u = unified[name] = {
+                        "id": c["id"], "name": name, "row_type": c["row_type"],
+                        "account_config": c["account_config"], "formula": c["formula"],
+                        "row_format": c["row_format"], "flow_type": c["flow_type"],
+                        "cost_type": c["cost_type"],
+                        "plan": {}, "actual": {}, "plan_formulas": {},
+                    }
+                    order.append(name)
+                pf = c.get("plan_formulas") or {}
+                for m in months_by_year[y]:
+                    pk = y * 100 + m
+                    if m in c["plan"]:
+                        u["plan"][pk] = c["plan"][m]
+                    if m in c["actual"]:
+                        u["actual"][pk] = c["actual"][m]
+                    if str(m) in pf:
+                        u["plan_formulas"][pk] = pf[str(m)]
+                    elif m in pf:
+                        u["plan_formulas"][pk] = pf[m]
+
+        # Pass 2: năm trong khoảng nhưng CHƯA có kế hoạch → KH để trống, nhưng vẫn lấy TT
+        # từ SQL Server theo account_config của cấu trúc hợp nhất (dùng row tạm, không lưu DB).
+        if order:
+            for y in sorted(months_by_year):
+                if y in plan_years:
+                    continue
+                synthetic = [
+                    FinancialPlanRow(
+                        id=uuid4(), name=name, row_type=unified[name]["row_type"], sort_order=i,
+                        account_config=unified[name]["account_config"], formula=unified[name]["formula"],
+                        flow_type=unified[name]["flow_type"], cost_type=unified[name]["cost_type"],
+                    )
+                    for i, name in enumerate(order)
+                ]
+                try:
+                    computed = compute_rows(synthetic, y, sql_conn)
+                except Exception:
+                    computed = compute_rows(synthetic, y, None)
+                for c in computed:
+                    u = unified.get(c["name"])
+                    if u is None:
+                        continue
+                    for m in months_by_year[y]:
+                        if m in c["actual"]:
+                            u["actual"][y * 100 + m] = c["actual"][m]
+    finally:
+        if sql_conn:
+            sql_conn.close()
+
+    rows_out = [_build_row_out({**unified[name], "sort_order": i}) for i, name in enumerate(order)]
+    return FinancialPlanRangeOut(
+        from_year=fy, from_month=fm, to_year=ty, to_month=tm, tax_rate=tax_rate, rows=rows_out,
+    )
+
+
+@router.get("/plan-range", response_model=FinancialPlanRangeOut)
+def get_plan_range(
+    from_year: Annotated[int, Query()],
+    from_month: Annotated[int, Query(ge=1, le=12)],
+    to_year: Annotated[int, Query()],
+    to_month: Annotated[int, Query(ge=1, le=12)],
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+) -> FinancialPlanRangeOut:
+    _check_perm(db, actor, _VIEW_PERM)
+    return _compute_plan_range(db, tid, from_year, from_month, to_year, to_month)
+
+
+def _range_row_vals(row_in, sort_order: int, year: int, in_range_months: list[int], existing_row) -> dict:
+    """Vals để upsert 1 row của năm `year`; chỉ đụng các cột tháng-trong-khoảng (giữ tháng ngoài).
+
+    Với data row: decode period_key→(year,month), lọc đúng năm + tháng-trong-khoảng; merge
+    plan_formulas (giữ entry tháng ngoài khoảng của row hiện có)."""
+    fmt = row_in.row_format.model_dump() if row_in.row_format else None
+    vals: dict = {
+        "sort_order": sort_order, "name": row_in.name, "row_format": fmt,
+        "flow_type": getattr(row_in, "flow_type", None),
+    }
+    in_range = set(in_range_months)
+    if isinstance(row_in, FinancialDataRowIn):
+        month_plan: dict[int, Decimal] = {}
+        for pk, v in row_in.plan.items():
+            yy, mm = divmod(int(pk), 100)
+            if yy == year and mm in in_range:
+                month_plan[mm] = v
+        month_formulas: dict[str, str] = {}
+        for pk, f in row_in.plan_formulas.items():
+            yy, mm = divmod(int(pk), 100)
+            if yy == year and mm in in_range:
+                month_formulas[str(mm)] = f
+        vals["account_config"] = [c.model_dump() for c in row_in.account_config]
+        vals["cost_type"] = row_in.cost_type
+        vals["formula"] = None
+        for mm in in_range:
+            vals[f"m{mm:02d}"] = month_plan.get(mm)
+        existing_pf = (existing_row.plan_formulas or {}) if existing_row else {}
+        merged = {k: v for k, v in existing_pf.items() if int(k) not in in_range}
+        merged.update(month_formulas)
+        vals["plan_formulas"] = merged
+    elif isinstance(row_in, FinancialFormulaRowIn):
+        vals.update({"formula": row_in.formula, "account_config": None, "cost_type": None, "plan_formulas": None})
+        for mm in in_range:
+            vals[f"m{mm:02d}"] = None
+    else:  # header
+        vals.update({"account_config": None, "formula": None, "cost_type": None, "plan_formulas": None})
+        for mm in in_range:
+            vals[f"m{mm:02d}"] = None
+    return vals
+
+
+def _save_plan_range_impl(body: FinancialPlanRangeSaveRequest, db, tid) -> FinancialPlanRangeOut:
+    (fy, fm, ty, tm), months_by_year = _build_periods(
+        body.from_year, body.from_month, body.to_year, body.to_month,
+    )
+    for y in sorted(months_by_year):
+        in_range_months = months_by_year[y]
+        plan = db.scalar(
+            select(FinancialPlan).where(
+                FinancialPlan.tenant_id == str(tid),
+                FinancialPlan.year == y,
+            )
+        )
+        if plan is None:
+            plan = FinancialPlan(id=uuid4(), tenant_id=tid, year=y, tax_rate=body.tax_rate)
+            db.add(plan)
+            db.flush()
+        else:
+            db.execute(update(FinancialPlan).where(FinancialPlan.id == plan.id).values(tax_rate=body.tax_rate))
+        plan_id = plan.id
+
+        # Căn hàng theo name (giả định tên không trùng — như dashboard)
+        existing = {r.name: r for r in db.scalars(select(FinancialPlanRow).where(FinancialPlanRow.plan_id == plan_id))}
+        seen: set[str] = set()
+        for i, row_in in enumerate(body.rows):
+            seen.add(row_in.name)
+            existing_row = existing.get(row_in.name)
+            vals = _range_row_vals(row_in, i, y, in_range_months, existing_row)
+            if existing_row is None:
+                db.add(FinancialPlanRow(id=uuid4(), plan_id=plan_id, row_type=row_in.row_type, **vals))
+            else:
+                db.execute(update(FinancialPlanRow).where(FinancialPlanRow.id == existing_row.id).values(**vals))
+        # Xoá cấu trúc: row có ở năm này nhưng không còn trong tập hợp nhất
+        for name, row in existing.items():
+            if name not in seen:
+                db.delete(row)
+        db.flush()
+
+    db.commit()
+    return _compute_plan_range(db, tid, fy, fm, ty, tm)
+
+
+@router.put("/plan-range")
+def save_plan_range(
+    body: FinancialPlanRangeSaveRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+    tid: UUID = Depends(_get_tid),
+):
+    _check_perm(db, actor, _EDIT_PERM)
+    result = _save_plan_range_impl(body, db, tid)
+    return JSONResponse(content=result.model_dump(mode="json"))
 
 
 # ---- Row reorder ----

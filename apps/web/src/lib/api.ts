@@ -238,6 +238,13 @@ export function createTenant(name: string) {
   });
 }
 
+export function updateTenant(
+  tenantId: string,
+  payload: { name?: string; status?: string; allow_tenant_user_management?: boolean; mfa_required_for_admin?: boolean },
+) {
+  return apiFetch<Tenant>(`/tenants/${tenantId}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
 export function selectTenantContext(tenantId: string) {
   return apiFetch<{ tenant_id: string }>("/tenants/context", {
     method: "POST",
@@ -441,4 +448,162 @@ export function testDatasourceParams(params: DatasourceCreate, tenantId?: string
 
 export function listReports() {
   return apiFetch<Report[]>("/reports");
+}
+
+// ── Admin console (internal admin only) ──────────────────────────────────────
+
+export type AuditLog = {
+  id: string;
+  created_at: string;
+  event_type: string;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  metadata: Record<string, unknown>;
+};
+
+export type AuditLogPage = { items: AuditLog[]; total: number };
+
+export type AdminSession = {
+  family_id: string;
+  user_id: string;
+  user_email: string | null;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  created_at: string;
+  expires_at: string;
+};
+
+export type AdminActivity = { event_type: string; count: number };
+
+export type AdminOverview = {
+  tenants_total: number;
+  tenants_active: number;
+  tenants_suspended: number;
+  tenants_mfa_required: number;
+  users_active: number;
+  datasources_active: number;
+  tenants_with_active_datasource: number;
+  activity_24h: AdminActivity[];
+  recent_events: AuditLog[];
+};
+
+export type AuditFilter = {
+  event_type?: string[];
+  tenant_id?: string;
+  actor_user_id?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export function adminOverview() {
+  return apiFetch<AdminOverview>("/admin/overview");
+}
+
+export function listAuditLogs(filter: AuditFilter = {}) {
+  const params = new URLSearchParams();
+  (filter.event_type ?? []).forEach((e) => params.append("event_type", e));
+  if (filter.tenant_id) params.set("tenant_id", filter.tenant_id);
+  if (filter.actor_user_id) params.set("actor_user_id", filter.actor_user_id);
+  if (filter.date_from) params.set("date_from", filter.date_from);
+  if (filter.date_to) params.set("date_to", filter.date_to);
+  if (filter.limit != null) params.set("limit", String(filter.limit));
+  if (filter.offset != null) params.set("offset", String(filter.offset));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return apiFetch<AuditLogPage>(`/admin/audit-logs${qs}`);
+}
+
+export function listSessions() {
+  return apiFetch<AdminSession[]>("/admin/sessions");
+}
+
+export function revokeSession(familyId: string) {
+  return apiFetch<{ revoked: number }>(`/admin/sessions/${familyId}/revoke`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export type ErrorLog = {
+  id: string;
+  created_at: string;
+  level: string;
+  source: string;
+  error_type: string | null;
+  message: string;
+  path: string | null;
+  status_code: number | null;
+  tenant_id: string | null;
+  actor_user_id: string | null;
+  traceback: string | null;
+  context: Record<string, unknown>;
+  request_id: string | null;
+  resolved: boolean;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+};
+
+export type ErrorLogPage = { items: ErrorLog[]; total: number };
+
+export type ErrorLogFilter = {
+  level?: string;
+  source?: string;
+  resolved?: boolean;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type HealthReport = {
+  status: string;
+  uptime_seconds: number;
+  version: string;
+  database_ok: boolean;
+  database_latency_ms: number | null;
+  errors_1h: number;
+  errors_24h: number;
+  errors_unresolved: number;
+};
+
+export type DatasourceHealth = {
+  datasource_id: string;
+  datasource_name: string;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  connection_type: string;
+  ok: boolean;
+  message: string;
+  latency_ms: number | null;
+};
+
+export function listErrorLogs(filter: ErrorLogFilter = {}) {
+  const params = new URLSearchParams();
+  if (filter.level) params.set("level", filter.level);
+  if (filter.source) params.set("source", filter.source);
+  if (filter.resolved != null) params.set("resolved", String(filter.resolved));
+  if (filter.date_from) params.set("date_from", filter.date_from);
+  if (filter.date_to) params.set("date_to", filter.date_to);
+  if (filter.limit != null) params.set("limit", String(filter.limit));
+  if (filter.offset != null) params.set("offset", String(filter.offset));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return apiFetch<ErrorLogPage>(`/admin/error-logs${qs}`);
+}
+
+export function resolveErrorLog(id: string, payload: { resolved: boolean; resolution_note?: string }) {
+  return apiFetch<ErrorLog>(`/admin/error-logs/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
+export function getHealth() {
+  return apiFetch<HealthReport>("/admin/health");
+}
+
+export function checkDatasourcesHealth() {
+  return apiFetch<DatasourceHealth[]>("/admin/health/datasources");
 }

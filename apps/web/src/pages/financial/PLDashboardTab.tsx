@@ -14,16 +14,13 @@ import {
 import type { DashboardOut, FlowRowSummary } from "../../types/financial";
 import { fetchDashboard } from "./api";
 
-type Props = { year: number; tenantId?: string };
-
-const MONTH_LABELS = ["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","T12"];
-const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - 2 + i);
-
-/** Tổng số tháng tính từ năm 0 — dùng để so sánh/sắp xếp mốc (năm, tháng). */
-function periodIndex(year: number, month: number): number {
-  return year * 12 + (month - 1);
-}
+type Props = {
+  fromYear: number;
+  fromMonth: number;
+  toYear: number;
+  toMonth: number;
+  tenantId?: string;
+};
 
 function fmtVND(val: number): string {
   const abs = Math.abs(val);
@@ -65,22 +62,10 @@ function FlowTable({ rows, label }: { rows: FlowRowSummary[]; label: string }) {
   );
 }
 
-export function PLDashboardTab({ year, tenantId }: Props) {
+export function PLDashboardTab({ fromYear, fromMonth, toYear, toMonth, tenantId }: Props) {
   const [data, setData] = useState<DashboardOut | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fromYear, setFromYear] = useState(year);
-  const [fromMonth, setFromMonth] = useState(1);
-  const [toYear, setToYear] = useState(year);
-  const [toMonth, setToMonth] = useState(12);
-
-  // Khi đổi năm ở header → đặt lại khoảng về cả năm đó (T1–T12).
-  useEffect(() => {
-    setFromYear(year);
-    setFromMonth(1);
-    setToYear(year);
-    setToMonth(12);
-  }, [year]);
 
   useEffect(() => {
     setLoading(true);
@@ -91,53 +76,14 @@ export function PLDashboardTab({ year, tenantId }: Props) {
       .finally(() => setLoading(false));
   }, [fromYear, fromMonth, toYear, toMonth, tenantId]);
 
-  // Đặt mốc "Từ", kéo theo "Đến" nếu khoảng bị đảo ngược.
-  function setFrom(y: number, m: number) {
-    setFromYear(y);
-    setFromMonth(m);
-    if (periodIndex(y, m) > periodIndex(toYear, toMonth)) {
-      setToYear(y);
-      setToMonth(m);
-    }
-  }
-  function setTo(y: number, m: number) {
-    setToYear(y);
-    setToMonth(m);
-    if (periodIndex(y, m) < periodIndex(fromYear, fromMonth)) {
-      setFromYear(y);
-      setFromMonth(m);
-    }
-  }
-
-  const monthFilter = (
-    <div className="dashboard-filter-bar">
-      <label>Từ:</label>
-      <select className="filter-select" value={fromMonth} onChange={(e) => setFrom(fromYear, Number(e.target.value))}>
-        {MONTH_LABELS.map((lbl, i) => <option key={i} value={i + 1}>{lbl}</option>)}
-      </select>
-      <select className="filter-select" value={fromYear} onChange={(e) => setFrom(Number(e.target.value), fromMonth)}>
-        {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-      </select>
-      <span className="dashboard-filter-arrow">→</span>
-      <label>Đến:</label>
-      <select className="filter-select" value={toMonth} onChange={(e) => setTo(toYear, Number(e.target.value))}>
-        {MONTH_LABELS.map((lbl, i) => <option key={i} value={i + 1}>{lbl}</option>)}
-      </select>
-      <select className="filter-select" value={toYear} onChange={(e) => setTo(Number(e.target.value), toMonth)}>
-        {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-      </select>
-    </div>
-  );
-
-  if (loading) return <div className="dashboard-tab">{monthFilter}<div className="dashboard-loading">Đang tải...</div></div>;
-  if (error) return <div className="dashboard-tab">{monthFilter}<div className="dashboard-error">{error}</div></div>;
+  if (loading) return <div className="dashboard-tab"><div className="dashboard-loading">Đang tải...</div></div>;
+  if (error) return <div className="dashboard-tab"><div className="dashboard-error">{error}</div></div>;
 
   const hasData = data && (data.thu_rows.length > 0 || data.chi_rows.length > 0);
 
   if (!hasData) {
     return (
       <div className="dashboard-tab">
-        {monthFilter}
         <div className="dashboard-empty">
           <p>
           Chưa có dữ liệu. Hãy vào tab <strong>Dự báo P&amp;L</strong> và nhấn nút{" "}
@@ -164,8 +110,6 @@ export function PLDashboardTab({ year, tenantId }: Props) {
 
   return (
     <div className="dashboard-tab">
-      {monthFilter}
-
       {/* 3 summary KPI cards */}
       <div className="dashboard-kpi-grid">
         <div className="dashboard-kpi-card">

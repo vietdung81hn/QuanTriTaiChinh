@@ -51,31 +51,22 @@ def get_actuals_by_list_item_ids(
     start_pk = start_year * 100 + start_month
     end_pk = end_year * 100 + end_month
 
+    # Source actuals from the cash/bank leg of GeneralLedger (the consolidated ledger)
+    # rather than only the 4 cash/bank document tables. Pure accounting entries — e.g.
+    # FX revaluation (Nợ 1122/Có 515) — have no cash document but ARE tagged with the
+    # ListItemID on both legs in GeneralLedger. Summing only the cash leg (111x/112x)
+    # reproduces the document-based amounts exactly while also capturing those entries.
+    # Internal cash-to-cash transfers (11x ↔ 11x) are excluded so they don't double-count.
     sql = (
-        "SELECT CAST(det.ListItemID AS NVARCHAR(50))          AS list_item_id,\n"
-        "       YEAR(r.RefDate) * 100 + MONTH(r.RefDate)      AS period_key,\n"
-        "       SUM(det.Amount)                                AS actual_amount\n"
-        "FROM (\n"
-        "    SELECT RefID, RefDate FROM CAReceipt\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, RefDate FROM CAPayment\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, RefDate FROM BADeposit\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, RefDate FROM BAWithDraw\n"
-        ") r\n"
-        "JOIN (\n"
-        "    SELECT RefID, Amount, ListItemID FROM CAReceiptDetail\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, Amount, ListItemID FROM CAPaymentDetail\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, Amount, ListItemID FROM BADepositDetail\n"
-        "    UNION ALL\n"
-        "    SELECT RefID, Amount, ListItemID FROM BAWithDrawDetail\n"
-        ") det ON det.RefID = r.RefID\n"
-        f"WHERE CAST(det.ListItemID AS NVARCHAR(50)) IN ({placeholders})\n"
-        "  AND YEAR(r.RefDate) * 100 + MONTH(r.RefDate) BETWEEN ? AND ?\n"
-        "GROUP BY CAST(det.ListItemID AS NVARCHAR(50)), YEAR(r.RefDate) * 100 + MONTH(r.RefDate)"
+        "SELECT CAST(gl.ListItemID AS NVARCHAR(50))             AS list_item_id,\n"
+        "       YEAR(gl.RefDate) * 100 + MONTH(gl.RefDate)      AS period_key,\n"
+        "       SUM(gl.DebitAmount + gl.CreditAmount)           AS actual_amount\n"
+        "FROM GeneralLedger gl\n"
+        "WHERE (gl.AccountNumber LIKE '111%' OR gl.AccountNumber LIKE '112%')\n"
+        "  AND NOT (gl.AccountNumber LIKE '11%' AND gl.CorrespondingAccountNumber LIKE '11%')\n"
+        f"  AND CAST(gl.ListItemID AS NVARCHAR(50)) IN ({placeholders})\n"
+        "  AND YEAR(gl.RefDate) * 100 + MONTH(gl.RefDate) BETWEEN ? AND ?\n"
+        "GROUP BY CAST(gl.ListItemID AS NVARCHAR(50)), YEAR(gl.RefDate) * 100 + MONTH(gl.RefDate)"
     )
 
     params = list_item_ids + [start_pk, end_pk]

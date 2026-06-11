@@ -44,11 +44,56 @@ vi.mock("../pages/financial-statements/api", () => ({
       { code: "F01-DNN", title: "F01", available: true, source_report_type: "4", source_name: null, saved_report_count: 0 },
     ],
   })),
-  fetchFinancialStatementReport: vi.fn(async (code: string) => ({
-    ...MOCK_REPORT,
-    report_code: code,
-    title: code === "F01-DNN" ? "Bang can doi tai khoan" : "Bao cao tai chinh",
-  })),
+  fetchFinancialStatementReport: vi.fn(async (code: string, filters?: { from_date?: string }) => {
+    if (code === "B01a-DNN") {
+      const monthlyAmounts: Record<string, number> = {
+        "2026-01-01": -100,
+        "2026-02-01": -200,
+        "2026-03-01": -200,
+      };
+      const endingAmount = filters?.from_date ? (monthlyAmounts[filters.from_date] ?? -43449129757) : -43449129757;
+      return {
+        ...MOCK_REPORT,
+        report_code: code,
+        title: "Bao cao tinh hinh tai chinh",
+        columns: [
+          { key: "label", label: "Chi tieu", type: "text", width: 260, align: "left", group: null },
+          { key: "code", label: "Ma so", type: "text", width: 80, align: "center", group: null },
+          { key: "ending_amount", label: "So cuoi nam", type: "amount", width: 160, align: "right", group: null },
+          { key: "beginning_amount", label: "So dau nam", type: "amount", width: 160, align: "right", group: null },
+        ],
+        rows: MOCK_REPORT.rows.map((row) => ({
+          ...row,
+          values: { ending_amount: endingAmount, beginning_amount: 0 },
+        })),
+      };
+    }
+
+    if (code === "B02-DNN" || code === "B03-DNN") {
+      const monthlyAmounts: Record<string, number> = {
+        "2026-01-01": code === "B02-DNN" ? 110 : 310,
+        "2026-02-01": code === "B02-DNN" ? 120 : 320,
+        "2026-03-01": code === "B02-DNN" ? 130 : 330,
+      };
+      const currentYear = filters?.from_date ? (monthlyAmounts[filters.from_date] ?? -43449129757) : -43449129757;
+      return {
+        ...MOCK_REPORT,
+        report_code: code,
+        title: code === "B02-DNN" ? "Bao cao ket qua hoat dong kinh doanh" : "Bao cao luu chuyen tien te",
+        method_note: code === "B03-DNN" ? "Theo phuong phap truc tiep" : null,
+        rows: MOCK_REPORT.rows.map((row) => ({
+          ...row,
+          values: { current_year: currentYear, previous_year: 0 },
+        })),
+      };
+    }
+
+    return {
+      ...MOCK_REPORT,
+      report_code: code,
+      title: code === "F01-DNN" ? "Bang can doi tai khoan" : "Bao cao tai chinh",
+    };
+  }),
   fetchHiddenRows: vi.fn(async () => ({ row_keys: [] })),
   saveHiddenRows: vi.fn(async (_code: string, rowKeys: string[]) => ({ row_keys: rowKeys })),
   fetchRatioCatalog: vi.fn(async () => ({
@@ -174,6 +219,121 @@ describe("FinancialStatementsPage", () => {
         expect.any(Object),
         "tenant-1",
       );
+    });
+  });
+
+  it("renders month-by-month B01a statements from the selected date range", async () => {
+    const api = await import("../pages/financial-statements/api");
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
+
+    fireEvent.change(screen.getByLabelText("Từ ngày"), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText("Đến ngày"), { target: { value: "2026-03-31" } });
+    fireEvent.click(screen.getByRole("tab", { name: "B01a theo tháng" }));
+
+    await waitFor(() => {
+      expect(document.querySelector(".fs-monthly-summary")).toHaveTextContent("Tháng 1/2026 - Tháng 3/2026");
+      expect(screen.getByText("T1/2026")).toBeInTheDocument();
+      expect(screen.getByText("T2/2026")).toBeInTheDocument();
+      expect(screen.getByText("T3/2026")).toBeInTheDocument();
+      expect(screen.getByText("(100)")).toBeInTheDocument();
+      expect(screen.getAllByText("(200)")).toHaveLength(1);
+      expect(document.querySelector(".fs-grid")).toHaveStyle({ minWidth: "1048px" });
+      expect(screen.queryByText("Số đầu năm")).not.toBeInTheDocument();
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B01a-DNN",
+        expect.objectContaining({ from_date: "2026-01-01", to_date: "2026-01-31" }),
+        "tenant-1",
+      );
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B01a-DNN",
+        expect.objectContaining({ from_date: "2026-02-01", to_date: "2026-02-28" }),
+        "tenant-1",
+      );
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B01a-DNN",
+        expect.objectContaining({ from_date: "2026-03-01", to_date: "2026-03-31" }),
+        "tenant-1",
+      );
+    });
+  });
+
+  it("renders month-by-month B02 and B03 statements from the selected date range", async () => {
+    const api = await import("../pages/financial-statements/api");
+    renderWithQuery(<FinancialStatementsPage currentUser={MOCK_USER} />);
+
+    fireEvent.change(screen.getByLabelText("Từ ngày"), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText("Đến ngày"), { target: { value: "2026-02-28" } });
+    fireEvent.click(screen.getByRole("tab", { name: "B02 theo tháng" }));
+
+    await waitFor(() => {
+      expect(document.querySelector(".fs-monthly-summary")).toHaveTextContent("Tháng 1/2026 - Tháng 2/2026");
+      expect(screen.getByText("T1/2026")).toBeInTheDocument();
+      expect(screen.getByText("T2/2026")).toBeInTheDocument();
+      expect(screen.getByText("110")).toBeInTheDocument();
+      expect(screen.getByText("120")).toBeInTheDocument();
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B02-DNN",
+        expect.objectContaining({ from_date: "2026-01-01", to_date: "2026-01-31" }),
+        "tenant-1",
+      );
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B02-DNN",
+        expect.objectContaining({ from_date: "2026-02-01", to_date: "2026-02-28" }),
+        "tenant-1",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "B03 theo tháng" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("310")).toBeInTheDocument();
+      expect(screen.getByText("320")).toBeInTheDocument();
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B03-DNN",
+        expect.objectContaining({ from_date: "2026-01-01", to_date: "2026-01-31" }),
+        "tenant-1",
+      );
+      expect(api.fetchFinancialStatementReport).toHaveBeenCalledWith(
+        "B03-DNN",
+        expect.objectContaining({ from_date: "2026-02-01", to_date: "2026-02-28" }),
+        "tenant-1",
+      );
+    });
+  });
+
+  it("lets an authorized user hide rows in the month-by-month B01a tab", async () => {
+    const api = await import("../pages/financial-statements/api");
+    const adminUser = { ...MOCK_USER, permissions: ["financial_statements.manage_hidden_rows"] };
+    renderWithQuery(<FinancialStatementsPage currentUser={adminUser} />);
+
+    const dateInputs = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+    fireEvent.change(dateInputs[0], { target: { value: "2026-01-01" } });
+    fireEvent.change(dateInputs[1], { target: { value: "2026-03-31" } });
+    fireEvent.click(screen.getByRole("tab", { name: /B01a theo/ }));
+
+    await waitFor(() => expect(screen.getByText("T1/2026")).toBeInTheDocument());
+    fireEvent.click(document.querySelector(".fs-row-toggle") as HTMLButtonElement);
+
+    await waitFor(() => {
+      expect(api.saveHiddenRows).toHaveBeenCalledWith("B01a-DNN", ["row-1"], "tenant-1");
+    });
+  });
+
+  it("persists hidden rows against the active month-by-month B02 report code", async () => {
+    const api = await import("../pages/financial-statements/api");
+    const adminUser = { ...MOCK_USER, permissions: ["financial_statements.manage_hidden_rows"] };
+    renderWithQuery(<FinancialStatementsPage currentUser={adminUser} />);
+
+    const dateInputs = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+    fireEvent.change(dateInputs[0], { target: { value: "2026-01-01" } });
+    fireEvent.change(dateInputs[1], { target: { value: "2026-02-28" } });
+    fireEvent.click(screen.getByRole("tab", { name: "B02 theo tháng" }));
+
+    await waitFor(() => expect(screen.getByText("T1/2026")).toBeInTheDocument());
+    fireEvent.click(document.querySelector(".fs-row-toggle") as HTMLButtonElement);
+
+    await waitFor(() => {
+      expect(api.saveHiddenRows).toHaveBeenCalledWith("B02-DNN", ["row-1"], "tenant-1");
     });
   });
 

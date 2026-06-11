@@ -27,7 +27,8 @@ from app.cashflow.schemas import (
 )
 from app.core.errors import AppError
 from app.datasources.repository import DatasourceRepository
-from app.datasources.sqlserver import SqlServerConnectionConfig, build_connection_string
+from app.datasources.connection import config_from_model
+from app.datasources.sqlserver import build_connection_string
 from app.db.context import set_app_context
 from app.db.session import get_db
 from app.rbac.service import RbacService
@@ -75,17 +76,7 @@ def _get_conn(db: Session, tid: UUID) -> Generator:
         password = get_secret_provider().reveal(
             StoredSecret(secret_ref=ds.secret_ref, encrypted_payload=ds.encrypted_payload)
         )
-    config = SqlServerConnectionConfig(
-        server_host=ds.server_host,
-        port=ds.port,
-        instance_name=ds.instance_name,
-        database_name=ds.database_name,
-        username=ds.username,
-        password=password,
-        use_windows_auth=ds.use_windows_auth,
-        encrypt_connection=ds.encrypt_connection,
-        trust_server_certificate=ds.trust_server_certificate,
-    )
+    config = config_from_model(ds, password)
 
     import pyodbc
 

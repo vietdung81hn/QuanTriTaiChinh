@@ -1,19 +1,29 @@
 import { Route, Routes, Navigate, NavLink } from "react-router-dom";
 import { USER_GUIDE_ITEMS } from "./guides";
+import type { CurrentUser } from "../../lib/api";
 import { CashflowGuide } from "./CashflowGuide";
 import { DebtGuide } from "./DebtGuide";
 import { FinancialGuide } from "./FinancialGuide";
 import { ForecastGuide } from "./ForecastGuide";
 import { MarketingAnalyticsGuide } from "./MarketingAnalyticsGuide";
 import { DatasourceSetupGuide } from "./DatasourceSetupGuide";
+import { CloudflareTunnelGuide } from "./CloudflareTunnelGuide";
 
-export function UserGuidePage() {
+type Props = {
+  currentUser: CurrentUser | null;
+};
+
+export function UserGuidePage({ currentUser }: Props) {
+  // Setup/deployment guides are admin-only. Tenant admins and internal admins qualify.
+  const isAdmin = !!(currentUser?.is_tenant_admin || currentUser?.is_internal_admin);
+  const visibleItems = USER_GUIDE_ITEMS.filter((g) => !g.adminOnly || isAdmin);
+
   return (
     <div className="user-guide">
       <aside className="user-guide-sidebar">
         <div className="user-guide-sidebar-title">Mục lục hướng dẫn</div>
         <nav className="user-guide-sidebar-nav">
-          {USER_GUIDE_ITEMS.map((g) => (
+          {visibleItems.map((g) => (
             <NavLink
               key={g.key}
               to={g.path}
@@ -36,7 +46,10 @@ export function UserGuidePage() {
           <Route path="du-bao-dong-tien" element={<ForecastGuide />} />
           <Route path="phan-tich-tai-chinh" element={<FinancialGuide />} />
           <Route path="marketing-analytics" element={<MarketingAnalyticsGuide />} />
-          <Route path="ket-noi-csdl" element={<DatasourceSetupGuide />} />
+          {/* Admin-only guides: routes registered only for admins; others are redirected. */}
+          {isAdmin && <Route path="ket-noi-csdl" element={<DatasourceSetupGuide />} />}
+          {isAdmin && <Route path="cloudflare-tunnel" element={<CloudflareTunnelGuide />} />}
+          <Route path="*" element={<Navigate to="quan-tri-dong-tien" replace />} />
         </Routes>
       </div>
     </div>

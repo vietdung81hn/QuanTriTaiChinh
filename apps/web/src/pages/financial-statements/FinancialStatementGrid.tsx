@@ -70,6 +70,7 @@ function cellValue(column: FinancialStatementColumn, row: FinancialStatementRow)
 function renderCell(column: FinancialStatementColumn, row: FinancialStatementRow) {
   const value = cellValue(column, row);
   if (column.type === "amount") {
+    if (value == null || value === "") return "";
     const numeric = Number(value ?? 0);
     return <span className={numeric < 0 ? "fs-negative" : undefined}>{formatAmount(value)}</span>;
   }
@@ -99,6 +100,10 @@ export function FinancialStatementGrid({
   onToggleHide,
 }: Props) {
   const columns = report?.columns ?? [];
+  const tableMinWidth = Math.max(
+    columns.reduce((total, column) => total + column.width, 0),
+    720,
+  );
   const hidden = hiddenKeys ?? new Set<string>();
   const visibleRows = report
     ? showHidden
@@ -134,7 +139,7 @@ export function FinancialStatementGrid({
         <p>{report.subtitle}</p>
       </div>
       <div className="fs-grid-wrap">
-        <table className="fs-grid">
+        <table className="fs-grid" style={{ minWidth: tableMinWidth }}>
           <colgroup>
             {columns.map((column) => (
               <col key={column.key} style={{ width: column.width, minWidth: column.width }} />

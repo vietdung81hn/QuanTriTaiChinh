@@ -13,6 +13,7 @@ from app.datasources import models as _datasource_models
 from app.debt_plans import models as _debt_plan_models
 from app.financial_statements import models as _fs_models
 from app.mfa import models as _mfa_models
+from app.observability import models as _observability_models
 from app.rbac import models as _rbac_models
 from app.reports import models as _report_models
 from app.sessions import models as _session_models
@@ -54,6 +55,7 @@ _MODEL_REGISTRATION = (
     _debt_plan_models,
     _fs_models,
     _mfa_models,
+    _observability_models,
     _rbac_models,
     _report_models,
     _session_models,
@@ -63,6 +65,7 @@ _MODEL_REGISTRATION = (
 
 
 TRUNCATE_TABLES = [
+    "error_logs",
     "mfa_challenges",
     "refresh_tokens",
     "audit_logs",

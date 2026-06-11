@@ -113,7 +113,7 @@ export function App() {
             path="/huong-dan/*"
             element={
               <Suspense fallback={<div className="loading">Loading...</div>}>
-                <UserGuidePage />
+                <UserGuidePage currentUser={user} />
               </Suspense>
             }
           />

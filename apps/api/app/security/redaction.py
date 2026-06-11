@@ -21,6 +21,12 @@ SECRET_KEYS = {
 
 CONNECTION_PASSWORD_RE = re.compile(r"(?i)(password|pwd)\s*=\s*([^;]+)")
 
+# Free-text secret patterns for redacting log messages / tracebacks, e.g.
+# "password='x'", "token: abc", "api_key=xyz". Captures the key + assignment op.
+TEXT_SECRET_RE = re.compile(
+    r"(?i)\b(password|pwd|token|secret|api[_-]?key)\b(\s*[=:]\s*)(\S+)"
+)
+
 
 def mask_secret(value: Any) -> str:
     if value in (None, ""):
@@ -30,6 +36,18 @@ def mask_secret(value: Any) -> str:
 
 def redact_connection_string(value: str) -> str:
     return CONNECTION_PASSWORD_RE.sub(r"\1=***redacted***", value)
+
+
+def redact_text(value: str | None) -> str:
+    """Redact secrets from free-form text (log messages, tracebacks).
+
+    Strips connection-string passwords plus inline ``key=value`` / ``key: value``
+    secrets so error logs never persist credentials or tokens.
+    """
+    if not value:
+        return ""
+    redacted = CONNECTION_PASSWORD_RE.sub(r"\1=***redacted***", value)
+    return TEXT_SECRET_RE.sub(r"\1\2***redacted***", redacted)
 
 
 def redact_value(key: str, value: Any) -> Any:

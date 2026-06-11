@@ -3,6 +3,8 @@ export type GuideItem = {
   label: string;
   path: string;
   description: string;
+  /** Only tenant admins / internal admins see this guide (setup/deployment docs). */
+  adminOnly?: boolean;
 };
 
 export const USER_GUIDE_ITEMS: GuideItem[] = [
@@ -41,5 +43,13 @@ export const USER_GUIDE_ITEMS: GuideItem[] = [
     label: "Kết Nối CSDL Kế Toán",
     path: "/huong-dan/ket-noi-csdl",
     description: "Hướng dẫn IT khách hàng tạo tài khoản SQL Server chỉ đọc và dựng kênh kết nối an toàn (Tailscale/Cloudflare Tunnel) — không mở cổng ra Internet.",
+    adminOnly: true,
+  },
+  {
+    key: "cloudflare-tunnel",
+    label: "Triển Khai Cloudflare Tunnel",
+    path: "/huong-dan/cloudflare-tunnel",
+    description: "Cầm tay chỉ việc kết nối SQL Server máy khách qua Cloudflare Tunnel: từng bước phía nhà cung cấp và phía khách hàng, theo đúng thứ tự.",
+    adminOnly: true,
   },
 ];

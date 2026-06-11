@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     ai_provider_retry_attempts: int = 1
     ai_history_retention_days: int = 90
 
+    # Operational error logs (admin console). Auto-cleaned by a background loop.
+    error_log_retention_days: int = 90
+
 
 @lru_cache
 def get_settings() -> Settings:

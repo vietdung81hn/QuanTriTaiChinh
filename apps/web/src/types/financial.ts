@@ -68,6 +68,19 @@ export type FinancialPlanWithRowsOut = {
   rows: FinancialRowOut[];
 };
 
+/**
+ * Kế hoạch theo khoảng tháng→tháng (có thể vắt qua nhiều năm).
+ * Các ô trong rows[].plan/actual/plan_formulas keyed theo period_key = year*100 + month.
+ */
+export type FinancialPlanRangeOut = {
+  from_year: number;
+  from_month: number;
+  to_year: number;
+  to_month: number;
+  tax_rate: string;
+  rows: FinancialRowOut[];
+};
+
 export type AccountInfo = {
   account_number: string;
   account_name: string;
@@ -103,6 +116,7 @@ export type DataRow = {
   sortOrder: number;
   name: string;
   accountConfig: AccountConfigItem[];
+  // Keyed theo period_key = year*100 + month (vd 202510) để phân biệt tháng giữa các năm.
   plan: Record<number, number>;
   actual: Record<number, number>;
   planFormulas: Record<number, string>;

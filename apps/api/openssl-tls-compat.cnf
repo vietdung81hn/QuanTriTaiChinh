@@ -1,0 +1,27 @@
+# TLS compatibility config for legacy SQL Server origins.
+#
+# Some customers run old SQL Server builds (e.g. SQL Server 2014 RTM) that only offer
+# TLS 1.0 and SHA1 cipher suites. OpenSSL 3 in ODBC Driver 18 rejects these by default
+# (error "SSL routines::unsupported protocol"), so pyodbc cannot connect at all.
+#
+# This file inherits the full system OpenSSL config (providers, CA paths) via .include,
+# then lowers ONLY the TLS floor (SECLEVEL + MinProtocol). Python's own HTTPS clients
+# (httpx/requests, used for LLM calls) set their SSLContext explicitly and keep TLS 1.2+,
+# so this relaxation effectively applies to the ODBC SQL connection only. The SQL channel
+# is additionally wrapped in modern Cloudflare Tunnel TLS and reached over an internal
+# loopback, so the weaker SQL-layer TLS is not exposed to the public Internet.
+#
+# Remove this (unset OPENSSL_CONF) once all customer SQL Servers support TLS 1.2
+# (e.g. after upgrading SQL Server 2014 to SP3).
+
+.include /etc/ssl/openssl.cnf
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = ssl_default_sect
+
+[ssl_default_sect]
+CipherString = DEFAULT@SECLEVEL=0
+MinProtocol = TLSv1

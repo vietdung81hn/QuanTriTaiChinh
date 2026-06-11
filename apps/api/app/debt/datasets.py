@@ -64,11 +64,16 @@ def _to_date(value: Any) -> date | None:
 
 def get_debt_summary(conn: Any, filter: DebtFilter) -> DebtSummary:
     """
-    Total outstanding receivable / payable across all history.
-    Year/month/date filters are intentionally NOT applied — summary always
-    reflects current total outstanding so it matches the dashboard closing balance.
-    Filters applied: debt_type, account_object_id.
+    Tổng công nợ phải thu / phải trả còn tồn đọng của tập chứng từ ĐANG LỌC.
+
+    Áp dụng cùng bộ lọc với bảng danh sách (debt_type, account_object_id, year,
+    month, date range, status, q) để các thẻ KPI khớp với dữ liệu bảng hiển thị.
+
+    Số dư còn lại tính theo chiều của loại tài khoản, chỉ cộng phần dương:
+      - Phải thu (131): remaining = SUM(DebitAmount) - SUM(CreditAmount)
+      - Phải trả (331): remaining = SUM(CreditAmount) - SUM(DebitAmount)
     """
+    # Inner aggregation: one row per voucher (giống get_debt_items)
     inner_conds: list[str] = []
     inner_params: list[Any] = []
 
@@ -85,25 +90,71 @@ def get_debt_summary(conn: Any, filter: DebtFilter) -> DebtSummary:
 
     inner_where = "WHERE " + " AND ".join(inner_conds)
 
+    inner_sql = (
+        "SELECT\n"
+        "    MIN(RefDate)              AS ref_date,\n"
+        "    AccountNumber             AS account_number,\n"
+        "    MIN(AccountObjectName)    AS account_object_name,\n"
+        "    MIN(ContractCode)         AS contract_code,\n"
+        "    MIN(RefNo)                AS ref_no,\n"
+        "    MIN(Description)          AS description,\n"
+        "    SUM(DebitAmount)          AS debit_amt,\n"
+        "    SUM(CreditAmount)         AS credit_amt\n"
+        "FROM AccountObjectLedger\n"
+        f"{inner_where}\n"
+        "GROUP BY RefID, AccountObjectID, AccountNumber"
+    )
+
+    # Số dư còn lại theo chiều loại tài khoản
+    recv_rem = "(sub.debit_amt - sub.credit_amt)"
+    pay_rem = "(sub.credit_amt - sub.debit_amt)"
+    rem_expr = (
+        f"CASE WHEN sub.account_number LIKE '{_RECV}' THEN {recv_rem} ELSE {pay_rem} END"
+    )
+
+    # Outer filters on aggregated fields (giống get_debt_items)
+    outer_conds: list[str] = []
+    outer_params: list[Any] = []
+
+    if filter.year is not None:
+        outer_conds.append("YEAR(sub.ref_date) = ?")
+        outer_params.append(filter.year)
+    if filter.month is not None:
+        outer_conds.append("MONTH(sub.ref_date) = ?")
+        outer_params.append(filter.month)
+    if filter.date_from is not None:
+        outer_conds.append("CAST(sub.ref_date AS DATE) >= ?")
+        outer_params.append(filter.date_from)
+    if filter.date_to is not None:
+        outer_conds.append("CAST(sub.ref_date AS DATE) <= ?")
+        outer_params.append(filter.date_to)
+    if filter.status == "outstanding":
+        outer_conds.append(f"({rem_expr}) > 0")
+    elif filter.status == "paid":
+        outer_conds.append(f"({rem_expr}) <= 0")
+    if filter.q:
+        like = f"%{filter.q}%"
+        outer_conds.append(
+            "(sub.account_object_name LIKE ? OR sub.contract_code LIKE ?"
+            " OR sub.ref_no LIKE ? OR sub.description LIKE ?)"
+        )
+        outer_params.extend([like, like, like, like])
+
+    outer_where = ("WHERE " + " AND ".join(outer_conds)) if outer_conds else ""
+    all_params = inner_params + outer_params
+
     sql = (
         "SELECT\n"
-        "    ISNULL(SUM(CASE WHEN recv_rem > 0 THEN recv_rem ELSE 0 END), 0),\n"
-        "    ISNULL(SUM(CASE WHEN pay_rem  > 0 THEN pay_rem  ELSE 0 END), 0)\n"
-        "FROM (\n"
-        "    SELECT\n"
-        f"        CASE WHEN AccountNumber LIKE '{_RECV}'\n"
-        "             THEN SUM(DebitAmount) - SUM(CreditAmount) ELSE NULL END AS recv_rem,\n"
-        f"        CASE WHEN AccountNumber LIKE '{_PAY}'\n"
-        "             THEN SUM(CreditAmount) - SUM(DebitAmount) ELSE NULL END AS pay_rem\n"
-        "    FROM AccountObjectLedger\n"
-        f"    {inner_where}\n"
-        "    GROUP BY RefID, AccountObjectID, AccountNumber\n"
-        "    HAVING SUM(DebitAmount) > 0\n"
-        ") sub"
+        f"    ISNULL(SUM(CASE WHEN sub.account_number LIKE '{_RECV}' AND {recv_rem} > 0\n"
+        f"                     THEN {recv_rem} ELSE 0 END), 0),\n"
+        f"    ISNULL(SUM(CASE WHEN sub.account_number LIKE '{_PAY}' AND {pay_rem} > 0\n"
+        f"                     THEN {pay_rem} ELSE 0 END), 0)\n"
+        f"FROM ({inner_sql}) sub\n"
+        f"{outer_where}"
     )
 
     cursor = conn.cursor()
-    cursor.execute(sql, inner_params)
+    cursor.execute(sql, all_params)
     row = cursor.fetchone()
     total_receivable = _dec(row[0])
     total_payable = _dec(row[1])
@@ -164,7 +215,8 @@ def get_debt_items(
         "FROM AccountObjectLedger\n"
         f"{inner_where}\n"
         "GROUP BY RefID, AccountObjectID, AccountNumber\n"
-        "HAVING SUM(DebitAmount) > 0"
+        f"HAVING (AccountNumber LIKE '{_RECV}' AND SUM(DebitAmount) > 0)\n"
+        f"    OR (AccountNumber LIKE '{_PAY}' AND SUM(CreditAmount) > 0)"
     )
 
     # Outer filters on aggregated fields
@@ -183,10 +235,18 @@ def get_debt_items(
     if filter.date_to is not None:
         outer_conds.append("CAST(sub.ref_date AS DATE) <= ?")
         outer_params.append(filter.date_to)
+    # sub.remaining = SUM(Debit) - SUM(Credit). Phải thu còn nợ khi > 0;
+    # phải trả còn nợ khi (Credit - Debit) > 0, tức sub.remaining < 0.
     if filter.status == "outstanding":
-        outer_conds.append("sub.remaining > 0")
+        outer_conds.append(
+            f"((sub.account_number LIKE '{_RECV}' AND sub.remaining > 0)"
+            f" OR (sub.account_number LIKE '{_PAY}' AND sub.remaining < 0))"
+        )
     elif filter.status == "paid":
-        outer_conds.append("sub.remaining <= 0")
+        outer_conds.append(
+            f"((sub.account_number LIKE '{_RECV}' AND sub.remaining <= 0)"
+            f" OR (sub.account_number LIKE '{_PAY}' AND sub.remaining >= 0))"
+        )
     if filter.q:
         like = f"%{filter.q}%"
         outer_conds.append(
@@ -219,8 +279,20 @@ def get_debt_items(
     for row in rows:
         # col indices: 0=ref_date 1=created_by 2=account_number 3=account_object_id
         #              4=account_object_name 5=contract_code 6=ref_no 7=description
-        #              8=note 9=due_date 10=amount 11=paid_amount 12=remaining 13=ref_id_str
-        remaining = _dec(row[12])
+        #              8=note 9=due_date 10=SUM(Debit) 11=SUM(Credit) 12=Debit-Credit
+        #              13=ref_id_str
+        debt_type = "receivable" if str(row[2]).startswith("131") else "payable"
+        debit = _dec(row[10])
+        credit = _dec(row[11])
+        # Phải thu (131): hóa đơn ghi bên Nợ, thu tiền ghi bên Có.
+        # Phải trả (331): hóa đơn ghi bên Có, trả tiền ghi bên Nợ → đảo chiều.
+        if debt_type == "receivable":
+            amount, paid_amount = debit, credit
+            remaining = debit - credit
+        else:
+            amount, paid_amount = credit, debit
+            remaining = credit - debit
+
         due_date_raw = _to_date(row[9])
         if remaining > 0 and due_date_raw is not None and due_date_raw < today:
             status = "overdue"
@@ -229,7 +301,6 @@ def get_debt_items(
         else:
             status = "paid"
 
-        debt_type = "receivable" if str(row[2]).startswith("131") else "payable"
         row_key = f"{row[13]}|{row[3]}"
         extra = supp_map.get(row_key, {})
 
@@ -242,8 +313,8 @@ def get_debt_items(
                 contract_code=row[5],
                 ref_no=row[6],
                 account_object_name=row[4],
-                amount=_dec(row[10]),
-                paid_amount=_dec(row[11]),
+                amount=amount,
+                paid_amount=paid_amount,
                 remaining=remaining,
                 due_date=row[9],
                 description=row[7],

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Eye, FileSpreadsheet, Printer, RefreshCw } from "lucide-react";
 
 import type { CurrentUser } from "../../lib/api";
@@ -22,10 +22,12 @@ import { CondensedBalanceSheetTab } from "./CondensedBalanceSheetTab";
 import { FinancialRatiosTab } from "./FinancialRatiosTab";
 import { FinancialStatementFilterBar } from "./FinancialStatementFilterBar";
 import { FinancialStatementGrid } from "./FinancialStatementGrid";
+import { MonthlyFinancialStatementsTab } from "./MonthlyB01aStatementsTab";
 
 const MANAGE_HIDDEN_PERM = "financial_statements.manage_hidden_rows";
 const RATIOS_TITLE = "Chỉ tiêu và Tỷ số tài chính";
 const CONDENSED_TITLE = "Bảng cân đối kế toán rút gọn theo tỷ trọng";
+type MonthlyFinancialStatementCode = Extract<FinancialStatementCode, "B01a-DNN" | "B02-DNN" | "B03-DNN">;
 
 const REPORT_TABS: { code: FinancialStatementCode; label: string; title: string }[] = [
   { code: "B01a-DNN", label: "B01a-DNN", title: "Báo cáo tình hình tài chính" },
@@ -33,6 +35,10 @@ const REPORT_TABS: { code: FinancialStatementCode; label: string; title: string 
   { code: "B03-DNN", label: "B03-DNN", title: "Báo cáo lưu chuyển tiền tệ" },
   { code: "F01-DNN", label: "F01-DNN", title: "Bảng cân đối tài khoản" },
 ];
+
+const MONTHLY_REPORT_TABS: { code: MonthlyFinancialStatementCode; label: string; title: string }[] = REPORT_TABS
+  .filter((tab): tab is { code: MonthlyFinancialStatementCode; label: string; title: string } => tab.code !== "F01-DNN")
+  .map((tab) => ({ ...tab, label: tab.label.replace("-DNN", " theo tháng"), title: `${tab.title} theo tháng` }));
 
 function defaultFilters(): FinancialStatementFilters {
   const year = new Date().getFullYear();
@@ -126,6 +132,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
   const [activeCode, setActiveCode] = useState<FinancialStatementCode>("B01a-DNN");
   const [isRatios, setIsRatios] = useState(false);
   const [isCondensed, setIsCondensed] = useState(false);
+  const [monthlyCode, setMonthlyCode] = useState<MonthlyFinancialStatementCode | null>(null);
   const [filters, setFilters] = useState<FinancialStatementFilters>(() => defaultFilters());
   const [showHidden, setShowHidden] = useState(false);
 
@@ -139,8 +146,9 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
   const reportQuery = useQuery({
     queryKey: ["financial-statement", activeCode, filters, tenantId],
     queryFn: () => fetchFinancialStatementReport(activeCode, filters, tenantId),
-    enabled: !isRatios && !isCondensed,
+    enabled: !isRatios && !isCondensed && !monthlyCode,
   });
+  const monthlyFetching = useIsFetching({ queryKey: ["financial-statement-monthly"] });
 
   const hiddenKey = useMemo(() => ["fs-hidden", activeCode, tenantId], [activeCode, tenantId]);
   const hiddenQuery = useQuery({
@@ -156,7 +164,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
   });
 
   // Reset "show hidden" view when switching report tabs.
-  useEffect(() => setShowHidden(false), [activeCode]);
+  useEffect(() => setShowHidden(false), [activeCode, monthlyCode]);
 
   const toggleHide = useCallback(
     (rowKey: string) => {
@@ -180,8 +188,11 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
     ? CONDENSED_TITLE
     : isRatios
       ? RATIOS_TITLE
-      : REPORT_TABS.find((tab) => tab.code === activeCode)?.title ?? "";
+      : monthlyCode
+        ? MONTHLY_REPORT_TABS.find((tab) => tab.code === monthlyCode)?.title ?? ""
+        : REPORT_TABS.find((tab) => tab.code === activeCode)?.title ?? "";
   const error = reportQuery.error instanceof Error ? reportQuery.error.message : null;
+  const filterLoading = monthlyCode ? monthlyFetching > 0 : reportQuery.isFetching;
 
   // Feed the AI assistant a per-tab context: which report, the period, and (for the
   // statement tabs) a compact snapshot of the rows on screen. The ratios tab relies on
@@ -192,6 +203,16 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
     }
     if (isCondensed) {
       return { report: "financial_statements", report_code: "condensed-balance-sheet", year: filters.year };
+    }
+    if (monthlyCode) {
+      return {
+        report: "financial_statements",
+        report_code: `${monthlyCode}-monthly`,
+        report_title: activeTitle,
+        year: filters.year,
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+      };
     }
     const rows = (reportQuery.data?.rows ?? [])
       .filter((row) => row.code || Object.values(row.values).some((v) => Number(v)))
@@ -211,7 +232,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
       to_date: filters.to_date,
       rows,
     };
-  }, [isRatios, isCondensed, activeCode, activeTitle, filters, reportQuery.data]);
+  }, [isRatios, isCondensed, monthlyCode, activeCode, activeTitle, filters, reportQuery.data]);
   useSetPageContext(aiPageContext, [aiPageContext]);
 
   const handleExportExcel = useCallback(() => {
@@ -224,6 +245,14 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
     window.print();
   }, []);
 
+  const handleReload = useCallback(() => {
+    if (monthlyCode) {
+      queryClient.invalidateQueries({ queryKey: ["financial-statement-monthly"] });
+      return;
+    }
+    reportQuery.refetch();
+  }, [monthlyCode, queryClient, reportQuery]);
+
   return (
     <div className="cashflow-page fs-page">
       <div className="module-header">
@@ -233,16 +262,18 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
         </div>
         {!isRatios && !isCondensed && (
           <div className="module-header-actions">
-            <button
-              className="btn-secondary"
-              type="button"
-              onClick={handleExportExcel}
-              disabled={!reportQuery.data || reportQuery.isFetching}
-            >
-              <Download size={14} />
-              Import Excel
-            </button>
-            <button className="btn-secondary" type="button" onClick={handlePrint} disabled={!reportQuery.data}>
+            {!monthlyCode && (
+              <button
+                className="btn-secondary"
+                type="button"
+                onClick={handleExportExcel}
+                disabled={!reportQuery.data || reportQuery.isFetching}
+              >
+                <Download size={14} />
+                Import Excel
+              </button>
+            )}
+            <button className="btn-secondary" type="button" onClick={handlePrint} disabled={!monthlyCode && !reportQuery.data}>
               <Printer size={14} />
               PDF/In
             </button>
@@ -258,7 +289,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
                 {showHidden ? "Ẩn lại dòng đã ẩn" : `Hiện dòng đã ẩn${hiddenKeys.size ? ` (${hiddenKeys.size})` : ""}`}
               </button>
             )}
-            <button className="btn-secondary" type="button" onClick={() => reportQuery.refetch()}>
+            <button className="btn-secondary" type="button" onClick={handleReload}>
               <RefreshCw size={14} />
               Làm mới
             </button>
@@ -269,9 +300,9 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
       {!isRatios && !isCondensed && (
         <FinancialStatementFilterBar
           filters={filters}
-          loading={reportQuery.isFetching}
+          loading={filterLoading}
           onChange={setFilters}
-          onReload={() => reportQuery.refetch()}
+          onReload={handleReload}
         />
       )}
 
@@ -281,17 +312,36 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
             key={tab.code}
             type="button"
             role="tab"
-            aria-selected={!isRatios && !isCondensed && activeCode === tab.code}
-            className={!isRatios && !isCondensed && activeCode === tab.code ? "active" : ""}
+            aria-selected={!isRatios && !isCondensed && !monthlyCode && activeCode === tab.code}
+            className={!isRatios && !isCondensed && !monthlyCode && activeCode === tab.code ? "active" : ""}
             onClick={() => {
               setIsRatios(false);
               setIsCondensed(false);
+              setMonthlyCode(null);
               setActiveCode(tab.code);
             }}
             title={tab.title}
           >
             <span>{tab.label}</span>
             {savedCounts.get(tab.code) ? <em>{savedCounts.get(tab.code)}</em> : null}
+          </button>
+        ))}
+        {MONTHLY_REPORT_TABS.map((tab) => (
+          <button
+            key={`${tab.code}-monthly`}
+            type="button"
+            role="tab"
+            aria-selected={monthlyCode === tab.code}
+            className={monthlyCode === tab.code ? "active" : ""}
+            onClick={() => {
+              setIsRatios(false);
+              setIsCondensed(false);
+              setMonthlyCode(tab.code);
+              setActiveCode(tab.code);
+            }}
+            title={tab.title}
+          >
+            <span>{tab.label}</span>
           </button>
         ))}
         <button
@@ -301,6 +351,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
           className={isCondensed ? "active" : ""}
           onClick={() => {
             setIsRatios(false);
+            setMonthlyCode(null);
             setIsCondensed(true);
           }}
           title={CONDENSED_TITLE}
@@ -314,6 +365,7 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
           className={isRatios ? "active" : ""}
           onClick={() => {
             setIsCondensed(false);
+            setMonthlyCode(null);
             setIsRatios(true);
           }}
           title="Chỉ tiêu và Tỷ số tài chính"
@@ -333,6 +385,16 @@ export function FinancialStatementsPage({ currentUser }: { currentUser: CurrentU
         <CondensedBalanceSheetTab currentUser={currentUser} />
       ) : isRatios ? (
         <FinancialRatiosTab currentUser={currentUser} />
+      ) : monthlyCode ? (
+        <MonthlyFinancialStatementsTab
+          reportCode={monthlyCode}
+          title={activeTitle}
+          filters={filters}
+          tenantId={tenantId}
+          hiddenKeys={hiddenKeys}
+          showHidden={canManage && showHidden}
+          onToggleHide={canManage ? toggleHide : undefined}
+        />
       ) : (
         <FinancialStatementGrid
           report={reportQuery.data ?? null}

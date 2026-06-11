@@ -307,6 +307,13 @@ def run_report(
         procedure = "Proc_GL_CreateFRF01ReportDetail"
         report_type = "4"
     else:
+        # MISA RefType for the financial-result proc. B02-DNN needs 4050 so the proc
+        # splits gross revenue (ma 01) and revenue deductions (ma 02) per TK 511
+        # sub-account the way MISA's desktop report does. With RefType=0 the proc
+        # collapses them (ma 01 = net revenue, ma 02 = 0) for companies that book
+        # deductions on No 511 instead of TK 521. B03-DNN is unaffected (identical
+        # output); B01a-DNN must stay 0 (4050 drops rows there).
+        reftype = 4050 if code == FinancialStatementCode.B02_DNN else 0
         rows = _execute_rows(
             conn,
             """
@@ -338,12 +345,12 @@ def run_report(
                 code == FinancialStatementCode.B02_DNN,
                 code == FinancialStatementCode.B03_DNN,
                 False,
-                0,
+                reftype,
                 filters.is_similar_branch,
                 filters.is_working_with_management_book,
                 False,
                 False,
-                True,
+                False,
                 datetime(filters.year, 1, 1),
             ),
         )

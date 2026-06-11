@@ -27,18 +27,22 @@ def _validate_startup() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.ai_analysis.cleanup import ai_cleanup_loop
+    from app.observability.cleanup import error_log_cleanup_loop
 
     _validate_startup()
     settings = get_settings()
-    cleanup_task = asyncio.create_task(
-        ai_cleanup_loop(settings.ai_history_retention_days)
-    )
+    cleanup_tasks = [
+        asyncio.create_task(ai_cleanup_loop(settings.ai_history_retention_days)),
+        asyncio.create_task(error_log_cleanup_loop(settings.error_log_retention_days)),
+    ]
     try:
         yield
     finally:
-        cleanup_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await cleanup_task
+        for task in cleanup_tasks:
+            task.cancel()
+        for task in cleanup_tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 def create_app() -> FastAPI:
@@ -59,6 +63,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
 
+    from app.admin.routes import router as admin_router
     from app.ai_analysis.routes import router as ai_router
     from app.auth.routes import router as auth_router
     from app.cashflow.routes import cashflow_router, funds_router
@@ -69,6 +74,7 @@ def create_app() -> FastAPI:
     from app.financial_statements.routes import router as financial_statements_router
     from app.forecast.routes import router as forecast_router
     from app.marketing.routes import router as marketing_router
+    from app.observability.routes import router as observability_router
     from app.rbac.routes import permissions_router, roles_router
     from app.reports.routes import router as report_router
     from app.tenants.routes import router as tenant_router
@@ -90,6 +96,8 @@ def create_app() -> FastAPI:
     app.include_router(financial_statements_router, prefix="/financial-statements")
     app.include_router(marketing_router, prefix="/marketing")
     app.include_router(ai_router, prefix="/ai")
+    app.include_router(admin_router, prefix="/admin")
+    app.include_router(observability_router, prefix="/admin")
     return app
 
 

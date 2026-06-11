@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 
 # ---- Row format config ----
@@ -125,6 +125,33 @@ class FinancialPlanSaveRequest(BaseModel):
     year: int
     tax_rate: Decimal = Decimal("20.00")
     rows: list[FinancialRowIn]
+
+
+# ---- Plan range (khoảng tháng→tháng, có thể vắt qua nhiều năm) ----
+# Các ô (plan/actual/plan_formulas) keyed theo period_key = year*100 + month (vd 202510).
+
+class FinancialPlanRangeOut(BaseModel):
+    from_year: int
+    from_month: int
+    to_year: int
+    to_month: int
+    tax_rate: Decimal
+    rows: list[FinancialRowOut]
+
+
+class FinancialPlanRangeSaveRequest(BaseModel):
+    from_year: int
+    from_month: int
+    to_year: int
+    to_month: int
+    tax_rate: Decimal = Decimal("20.00")
+    rows: list[FinancialRowIn]
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "FinancialPlanRangeSaveRequest":
+        if (self.from_year, self.from_month) > (self.to_year, self.to_month):
+            raise ValueError("from_year/month must be <= to_year/month")
+        return self
 
 
 # ---- Reorder ----

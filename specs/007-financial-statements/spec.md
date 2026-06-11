@@ -6,7 +6,7 @@ Draft for approval (2026-06-02). **Do not implement until approved.** This featu
 
 ## Scope
 
-Build a read-only financial statement viewer that displays the accounting SQL Server financial reports in four tabs:
+Build a read-only financial statement viewer that displays the accounting SQL Server financial reports in four statutory tabs:
 
 | Tab | Code | Vietnamese title |
 | --- | --- | --- |
@@ -14,6 +14,8 @@ Build a read-only financial statement viewer that displays the accounting SQL Se
 | 2 | `B02-DNN` | Bao cao ket qua hoat dong kinh doanh |
 | 3 | `B03-DNN` | Bao cao luu chuyen tien te |
 | 4 | `F01-DNN` | Bang can doi tai khoan |
+
+Add derived viewer tabs for `B01a-DNN`, `B02-DNN`, and `B03-DNN` month-by-month review. These tabs do not introduce new SQL Server report codes; each tab re-runs the matching approved report code for each calendar month in the selected filter range and renders one comparison grid with consecutive month columns.
 
 The UI follows the accounting software screenshots provided by the user: compact horizontal report tabs, pale-blue report header area, dense grid layout, frozen-looking row labels, numeric columns right-aligned, negative values in red parentheses, and section rows highlighted in light yellow.
 
@@ -59,6 +61,10 @@ As a finance user, I want row labels, report codes, explanations, and amount col
 
 As an operator, I want clear loading, empty, and error states so SQL Server timeouts or missing reports do not look like incorrect zero balances.
 
+### US-005 - View statutory statements by consecutive months
+
+As a finance user, I want month-by-month tabs for `B01a-DNN`, `B02-DNN`, and `B03-DNN` that follow the date filter, so when I choose January 2026 through May 2026 I can inspect each statement for every month from January through May on one screen.
+
 ## Requirements
 
 ### Report catalog
@@ -92,6 +98,8 @@ The report page supports:
 - Currency/display unit if supported by the source procedure
 
 Filters are read-only query parameters. They must never expose SQL Server connection strings, passwords, token values, or secret references to the frontend.
+
+For the derived month-by-month tabs, the frontend splits the selected `from_date` / `to_date` range into consecutive calendar months. The first and last months are clamped to the exact selected dates when the range starts or ends mid-month. Each month uses the same backend endpoint and the validated source report code (`B01a-DNN`, `B02-DNN`, or `B03-DNN`). The rendered grid keeps the source report line items and replaces the annual comparison amount columns with one amount column per month. `B01a-DNN` uses each month's ending balance; `B02-DNN` and `B03-DNN` use each month's current-period amount.
 
 ### Grid rendering
 
@@ -201,7 +209,7 @@ Response shape:
 
 ## Acceptance Criteria
 
-1. The page shows exactly four tabs: `B01a-DNN`, `B02-DNN`, `B03-DNN`, `F01-DNN`.
+1. The page shows the four statutory tabs: `B01a-DNN`, `B02-DNN`, `B03-DNN`, `F01-DNN`.
 2. Each tab runs only through backend endpoints and never receives SQL Server credentials.
 3. `B01a-DNN` renders current and beginning/prior period amount columns with financial-statement sections.
 4. `B02-DNN` renders P&L rows with report code, explanation, current-year, and prior-year columns.
@@ -211,6 +219,7 @@ Response shape:
 8. Loading, data, empty, and error states are covered for all four tabs.
 9. Backend tests verify tenant datasource isolation and secret redaction.
 10. Procedure behavior is documented from `sp_helptext` before implementation starts.
+11. The derived month-by-month tabs for `B01a-DNN`, `B02-DNN`, and `B03-DNN` display one comparison grid with one amount column per calendar month in the selected date range, for example January 2026 through May 2026 renders columns `T1/2026` through `T5/2026`.
 
 ## Open Questions
 

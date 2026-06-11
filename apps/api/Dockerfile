@@ -20,6 +20,11 @@ RUN curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/downloa
        -o /usr/local/bin/cloudflared \
     && chmod +x /usr/local/bin/cloudflared
 
+# TLS compatibility for legacy SQL Server origins (e.g. SQL Server 2014 RTM, TLS 1.0 only).
+# Lowers the OpenSSL TLS floor for the ODBC driver; Python HTTPS keeps TLS 1.2+ (see file).
+COPY openssl-tls-compat.cnf /etc/ssl/openssl-tls-compat.cnf
+ENV OPENSSL_CONF=/etc/ssl/openssl-tls-compat.cnf
+
 # Install Python deps first (layer cached unless pyproject.toml changes)
 COPY pyproject.toml .
 RUN pip install --no-cache-dir -e .

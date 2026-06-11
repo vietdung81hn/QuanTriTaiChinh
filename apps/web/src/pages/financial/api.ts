@@ -8,7 +8,7 @@ import type {
   DashboardOut,
   ExpenseItemInfo,
   FinancialPlanOut,
-  FinancialPlanWithRowsOut,
+  FinancialPlanRangeOut,
   FlowType,
   RowFormat,
 } from "../../types/financial";
@@ -24,24 +24,43 @@ export function fetchPlans(tenantId?: string) {
   return apiFetch<FinancialPlanOut[]>(`/financial/plans${toQuery({ tenant_id: tenantId })}`);
 }
 
-export function fetchPlan(planId: string, tenantId?: string) {
-  return apiFetch<FinancialPlanWithRowsOut>(`/financial/plans/${planId}${toQuery({ tenant_id: tenantId })}`);
-}
-
 type RowPayload =
   | { id?: string; row_type: "header"; sort_order: number; name: string; row_format?: RowFormat; flow_type?: FlowType | null }
   | { id?: string; row_type: "data"; sort_order: number; name: string; account_config: AccountConfigItem[]; plan: Record<number, number>; plan_formulas: Record<number, string>; row_format?: RowFormat; flow_type?: FlowType | null; cost_type?: CostType | null }
   | { id?: string; row_type: "formula"; sort_order: number; name: string; formula: string; row_format?: RowFormat; flow_type?: FlowType | null };
 
-export type SavePlanPayload = {
-  year: number;
+// ── Plan range (khoảng tháng→tháng, vắt qua nhiều năm) — keyed period_key=YYYYMM ──
+
+export type SavePlanRangePayload = {
+  from_year: number;
+  from_month: number;
+  to_year: number;
+  to_month: number;
   tax_rate: number;
   rows: RowPayload[];
 };
 
-export function savePlan(payload: SavePlanPayload, tenantId?: string) {
-  return apiFetch<FinancialPlanWithRowsOut>(
-    `/financial/plans${toQuery({ tenant_id: tenantId })}`,
+export function fetchPlanRange(
+  fromYear: number,
+  fromMonth: number,
+  toYear: number,
+  toMonth: number,
+  tenantId?: string,
+) {
+  return apiFetch<FinancialPlanRangeOut>(
+    `/financial/plan-range${toQuery({
+      from_year: fromYear,
+      from_month: fromMonth,
+      to_year: toYear,
+      to_month: toMonth,
+      tenant_id: tenantId,
+    })}`,
+  );
+}
+
+export function savePlanRange(payload: SavePlanRangePayload, tenantId?: string) {
+  return apiFetch<FinancialPlanRangeOut>(
+    `/financial/plan-range${toQuery({ tenant_id: tenantId })}`,
     { method: "PUT", body: JSON.stringify(payload) },
   );
 }

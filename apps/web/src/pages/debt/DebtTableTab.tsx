@@ -60,7 +60,18 @@ function SkeletonRow() {
 
 export function DebtTableTab({ filter, onFilterChange, tenantId }: Props) {
   const summaryQuery = useQuery({
-    queryKey: ["debt-summary", filter.debt_type, filter.account_object_id, tenantId],
+    queryKey: [
+      "debt-summary",
+      filter.debt_type,
+      filter.account_object_id,
+      filter.year,
+      filter.month,
+      filter.date_from,
+      filter.date_to,
+      filter.status,
+      filter.q,
+      tenantId,
+    ],
     queryFn: () => fetchDebtSummary(filter, tenantId),
   });
 

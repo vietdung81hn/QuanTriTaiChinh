@@ -108,3 +108,25 @@ class SessionService:
             self.db.flush()
             return model
         return None
+
+    def revoke_family(self, family_id: UUID) -> int:
+        """Revoke every still-active refresh token in a session family.
+
+        Internal-admin only (cross-tenant). Reads via the internal-admin SELECT
+        policy, then sets each row's tenant context before the UPDATE so the
+        tenant-isolation WITH CHECK still passes — write isolation is preserved.
+        Returns the number of tokens revoked.
+        """
+        set_app_context(self.db, is_internal_admin=True)
+        tokens = self.db.scalars(
+            select(RefreshToken).where(
+                RefreshToken.family_id == family_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+        ).all()
+        now = datetime.now(timezone.utc)
+        for token in tokens:
+            set_app_context(self.db, tenant_id=token.tenant_id, is_internal_admin=True)
+            token.revoked_at = now
+        self.db.flush()
+        return len(tokens)

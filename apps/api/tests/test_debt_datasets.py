@@ -157,6 +157,24 @@ class TestGetDebtItems:
         result = datasets.get_debt_items(conn, DebtFilter(), {})
         assert result.items[0].debt_type == "payable"
 
+    def test_payable_amount_paid_remaining_use_credit_debit(self):
+        # Payable voucher: SUM(Debit)=2M (đã trả), SUM(Credit)=8M (giá trị hóa đơn).
+        # _item_row dùng amount→index10 (Debit), paid→index11 (Credit).
+        rows = [_item_row(account_number="3311", amount=2_000_000, paid=8_000_000)]
+        conn = MagicMock()
+        cursor = MagicMock()
+        conn.cursor.return_value = cursor
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchall.return_value = rows
+
+        result = datasets.get_debt_items(conn, DebtFilter(), {})
+        item = result.items[0]
+        assert item.debt_type == "payable"
+        assert item.amount == Decimal("8000000")        # = SUM(Credit)
+        assert item.paid_amount == Decimal("2000000")   # = SUM(Debit)
+        assert item.remaining == Decimal("6000000")     # = Credit - Debit
+        assert item.status == "outstanding"
+
     def test_remaining_equals_debit_minus_credit_not_affected_by_manual_paid(self):
         rows = [_item_row(amount=10_000_000, paid=3_000_000)]
         conn = MagicMock()

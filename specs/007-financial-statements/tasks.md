@@ -53,6 +53,8 @@ Draft. Do not implement until spec and plan are approved.
 - [x] T038 Add frontend tests for grid columns by report type.
 - [x] T039 Add frontend tests for negative amount formatting.
 - [x] T040 Add frontend tests for loading, empty, and error states.
+- [x] T040a Add derived `B01a-DNN` month-by-month tab that splits the selected date range into consecutive monthly report runs.
+- [x] T040b Add derived `B02-DNN` and `B03-DNN` month-by-month tabs using the same monthly report runner and grid behavior as `B01a-DNN`.
 
 ## Phase 3 - QA
 
