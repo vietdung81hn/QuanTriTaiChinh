@@ -28,6 +28,9 @@ dev = [
   "pytest-asyncio>=0.24.0",
   "ruff>=0.6.2"
 ]
+prod = [
+  "gunicorn>=22.0.0"
+]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

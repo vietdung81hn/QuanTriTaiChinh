@@ -1,0 +1,22 @@
+# Caddy is the single public entrypoint. It listens plain HTTP on :80 because
+# TLS is terminated upstream by the Cloudflare Tunnel that fronts bcbode.com.
+# If you later expose Caddy directly to the internet, replace ":80" with your
+# domain (e.g. "bcbode.com") so Caddy provisions HTTPS automatically.
+:80 {
+	encode gzip zstd
+
+	# API: strip the /api prefix before forwarding (backend routes are mounted
+	# at root), mirroring the Vite dev proxy rewrite. handle_path strips the
+	# matched prefix automatically.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	# SPA: serve built static assets; fall back to index.html so client-side
+	# routes (React Router) resolve on full-page reloads.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

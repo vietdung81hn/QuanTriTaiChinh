@@ -1,0 +1,112 @@
+# Production stack — separate from docker-compose.yml (dev).
+#   - API: gunicorn + uvicorn workers, no --reload, code baked into the image
+#   - Web: SPA built to static assets, served by Caddy which also proxies /api
+#   - Redis: enabled (distributed rate limiting across workers)
+#   - No bind mounts, no file-watch polling
+#
+# Setup:
+#   1. cp .env.prod.example .env   (compose auto-loads ./.env for ${VARS} and env_file)
+#   2. fill in strong secrets in .env
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+#   4. point the inbound Cloudflare Tunnel for bcbode.com at host port 8080
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: qtct
+      POSTGRES_USER: qtct_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      QTCT_APP_PASSWORD: ${QTCT_APP_PASSWORD:?set QTCT_APP_PASSWORD in .env}
+    # max_connections must cover: workers × (db_pool_size + db_max_overflow)
+    # + the cf-access broker + manual admin sessions. 4 × 20 = 80 here, leaving headroom.
+    command: ["postgres", "-c", "max_connections=200"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qtct_admin -d qtct"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - qtct_postgres:/var/lib/postgresql/data
+      - ./postgres-init-prod:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"  # localhost only — for backups/admin, not public
+    networks:
+      - qtct_net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # No persistence needed (rate-limit counters are ephemeral); cap memory and
+    # evict oldest keys. Not exposed to the host — internal network only.
+    command: ["redis-server", "--save", "", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - qtct_net
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../../apps/api
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+psycopg://qtct_app:${QTCT_APP_PASSWORD}@postgres:5432/qtct
+      - REDIS_URL=redis://redis:6379/0
+      - WEB_CONCURRENCY=4
+      - GUNICORN_TIMEOUT=120
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - qtct_net
+    restart: unless-stopped
+    # No host port: the web (Caddy) service reaches it internally as api:8000.
+
+  cf-access:
+    build:
+      context: ../../apps/api
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+psycopg://qtct_app:${QTCT_APP_PASSWORD}@postgres:5432/qtct
+    # Outbound broker for cloudflare_tunnel datasources — overrides the API entrypoint.
+    entrypoint: ["python", "-m", "app.devtools.cf_access_broker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - qtct_net
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile.prod
+    depends_on:
+      - api
+    ports:
+      - "8080:80"  # point the inbound Cloudflare Tunnel here (was :5173 in dev)
+    networks:
+      - qtct_net
+    restart: unless-stopped
+
+networks:
+  qtct_net:
+    driver: bridge
+
+volumes:
+  qtct_postgres:

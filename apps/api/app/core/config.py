@@ -21,6 +21,14 @@ class Settings(BaseSettings):
 
     redis_url: str | None = None
 
+    # SQLAlchemy connection pool, sized per worker process. Total Postgres
+    # connections used = (gunicorn workers) × (db_pool_size + db_max_overflow),
+    # plus the cf-access broker and any admin sessions. Keep that sum under
+    # Postgres `max_connections` (the prod compose sets it to 200).
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 10
+
     secret_provider_mode: Literal["local-aes-gcm", "external"] = "local-aes-gcm"
     aes_encryption_key: str = ""
 
