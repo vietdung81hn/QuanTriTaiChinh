@@ -1,4 +1,40 @@
 @import "tailwindcss";
+@import "./tokens.css";
+
+/* Ánh xạ design token (định nghĩa ở tokens.css :root) sang theme của Tailwind v4.
+   Dùng `@theme inline` để utilities tham chiếu THẲNG var() ở :root → một nguồn
+   chân lý duy nhất, không nhân bản giá trị. Tên màu là MỚI (primary/ink/semantic/
+   chart…) nên chỉ BỔ SUNG utilities, không đè bảng màu mặc định của Tailwind. */
+@theme inline {
+  --color-primary-50:  var(--color-primary-50);
+  --color-primary-100: var(--color-primary-100);
+  --color-primary-500: var(--color-primary-500);
+  --color-primary-600: var(--color-primary-600);
+  --color-primary-700: var(--color-primary-700);
+  --color-primary-800: var(--color-primary-800);
+
+  --color-ink-0:   var(--color-ink-0);
+  --color-ink-50:  var(--color-ink-50);
+  --color-ink-100: var(--color-ink-100);
+  --color-ink-200: var(--color-ink-200);
+  --color-ink-300: var(--color-ink-300);
+  --color-ink-400: var(--color-ink-400);
+  --color-ink-600: var(--color-ink-600);
+  --color-ink-800: var(--color-ink-800);
+  --color-ink-900: var(--color-ink-900);
+
+  --color-success: var(--color-success);
+  --color-danger:  var(--color-danger);
+  --color-warning: var(--color-warning);
+  --color-info:    var(--color-info);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+}
 
 * {
   box-sizing: border-box;
@@ -565,6 +601,100 @@ select {
   padding: 32px 24px;
   color: #687684;
   font-size: 14px;
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 1 — Mobile shell (≤768px): sidebar → off-canvas drawer + hamburger
+   ----------------------------------------------------------------------------
+   Behavior-preserving: TẤT CẢ rule dưới đây chỉ áp ở ≤768px (hoặc chỉ tác động
+   khi React render lớp .sidebar--mobile / .mobile-topbar khi isMobile=true).
+   Desktop > 768px KHÔNG bị ảnh hưởng — class/markup desktop giữ y nguyên.
+   Không bỏ menu/chức năng nào; chỉ thay đổi CÁCH trình bày trên màn nhỏ.
+   ============================================================================ */
+
+/* Khóa cuộn nền khi drawer mở (React thêm/bỏ class này trên <body>) */
+.body-scroll-lock { overflow: hidden; }
+
+/* Lớp phủ mờ phía sau drawer (chỉ render khi mở trên mobile) */
+.sidebar-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgb(15 23 42 / 0.45);
+  z-index: var(--z-drawer);
+}
+
+@media (max-width: 768px) {
+  /* Sidebar rời khỏi lưới → content chiếm trọn chiều ngang */
+  .shell--mobile { grid-template-columns: 1fr; }
+
+  /* Thanh trên cùng chứa nút hamburger */
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 52px;
+    padding: 0 var(--space-3);
+    background: #1a2535;
+    color: #fff;
+    position: sticky;
+    top: 0;
+    z-index: var(--z-header);
+    flex-shrink: 0;
+  }
+  .mobile-topbar-burger {
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 0;
+    color: #fff;
+    cursor: pointer;
+    border-radius: var(--radius-md);
+  }
+  .mobile-topbar-burger:hover { background: rgb(255 255 255 / 0.1); }
+  .mobile-topbar-title { font-weight: 700; font-size: 15px; }
+
+  /* Sidebar dạng drawer trượt từ trái, hiển thị ĐẦY ĐỦ nội dung
+     (không dùng .sidebar--collapsed trên mobile nên nhãn + tenant selector hiện) */
+  .sidebar--mobile {
+    position: fixed;
+    left: 0;
+    top: 0;
+    height: 100vh;
+    width: 270px;
+    max-width: 84vw;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    z-index: calc(var(--z-drawer) + 1);
+    box-shadow: var(--shadow-3);
+  }
+  .sidebar--mobile.sidebar--mobile-open { transform: translateX(0); }
+
+  /* Nút thu/mở sidebar kiểu desktop không cần trong drawer mobile */
+  .sidebar--mobile .sidebar-toggle { display: none; }
+
+  /* AI drawer: chiếm trọn màn hình, bỏ tay kéo resize (vô dụng khi chạm) */
+  .ai-drawer { width: 100vw !important; }
+  .ai-resize-handle { display: none; }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 2/3 — Dashboard responsive (≤768px): xếp 1 cột cho dễ đọc
+   ----------------------------------------------------------------------------
+   Chỉ áp ở ≤768px → desktop/tablet KHÔNG đổi. Các lưới này không phụ thuộc
+   chiều cao hàng cố định nên xếp 1 cột là an toàn, không vỡ biểu đồ.
+   ============================================================================ */
+@media (max-width: 768px) {
+  .kpi-row,
+  .kpi-row--4col,
+  .dashboard-kpi-grid,
+  .chart-pair,
+  .dashboard-charts-grid,
+  .bep-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 .default-grid {
@@ -1813,7 +1943,7 @@ select {
 .chart-monthly-structure {
   display: grid;
   grid-template-columns: 2fr 1fr;
-  grid-template-rows: 580px;
+  grid-template-rows: var(--chart-stack-h);
   gap: 16px;
   margin-bottom: 16px;
 }
@@ -2011,18 +2141,29 @@ select {
   background: #fff;
 }
 
-.forecast-table th,
+.forecast-table th {
+  border: 1px solid #a8c4d9;
+  padding: 6px 8px;
+  white-space: nowrap;
+  background: #c4dced;
+  font-weight: 800;
+  font-size: 11px;
+  text-align: center;
+  color: #17324d;
+}
+
 .forecast-table td {
-  border: 1px solid #e5e7eb;
-  padding: 4px 6px;
+  border: 1px solid #f0f4f7;
+  padding: 5px 7px;
   white-space: nowrap;
 }
 
-.forecast-table th {
-  background: #f7f9fb;
-  font-weight: 600;
-  text-align: center;
-  color: #374151;
+/* Vạch dọc đậm ngăn nhóm cột theo tháng (giống P&L). Selector tiền tố .forecast-table
+   để thắng độ ưu tiên của `border` shorthand trong `.forecast-table th/td`. */
+.forecast-table .forecast-mstart,
+.forecast-table .forecast-col-month,
+.forecast-table .forecast-cell-kh {
+  border-left: 2px solid #94a3b8;
 }
 
 .forecast-col-label {
@@ -2034,7 +2175,11 @@ select {
 }
 
 .forecast-table th.forecast-col-label {
-  background: #f7f9fb;
+  background: #c4dced;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10.5px;
 }
 
 /* ── Sticky header rows (freeze panes) ────────────────────── */
@@ -2066,16 +2211,30 @@ select {
   z-index: 5;
 }
 
-.forecast-col-month {
+/* Header tháng/phụ: prefix .forecast-table để thắng nền base của `.forecast-table th` (0,1,1) */
+.forecast-table .forecast-col-month {
   text-align: center;
-  background: #eef2ff;
-  color: #3730a3;
+  background: #b6d2e8;
+  color: #203a7a;
+  font-weight: 800;
 }
 
-.forecast-col-sub {
+.forecast-table .forecast-col-sub {
   text-align: center;
-  font-size: 11px;
-  color: #6b7280;
+  font-size: 10px;
+  font-weight: 800;
+  background: #d4e5f2;
+  color: #24435c;
+}
+
+/* Sub-header TT/% nền xanh nhạt khớp dải sọc xen kẽ ở body (giống P&L) */
+.forecast-table .forecast-col-sub-tt,
+.forecast-table .forecast-col-sub-pct { background: #c9deee; }
+
+.forecast-table .forecast-col-letter {
+  color: #2f4d66;
+  background: #dceaf4;
+  font-weight: 800;
 }
 
 .forecast-cell-kh {
@@ -2086,8 +2245,8 @@ select {
 .forecast-cell-tt {
   min-width: 80px;
   text-align: right;
-  color: #16a34a;
-  background: #f0fdf4;
+  color: #126c57;
+  background: #eef4fb;
 }
 
 .forecast-cell-cl {
@@ -2100,6 +2259,7 @@ select {
   text-align: right;
   font-size: 11px;
   color: #64748b;
+  background: #eef4fb;
 }
 
 .forecast-col-sub-pct {
@@ -2107,11 +2267,11 @@ select {
 }
 
 .forecast-variance-pos {
-  color: #16a34a;
+  color: #126c57;
 }
 
 .forecast-variance-neg {
-  color: #dc2626;
+  color: #c0392b;
 }
 
 .forecast-cell-sum {
@@ -2212,16 +2372,16 @@ select {
 }
 
 .forecast-sum-row td {
-  background: #eff6ff;
+  background: #f3f6ff;
 }
 
 .forecast-sum-row .forecast-col-label {
-  background: #eff6ff;
+  background: #f3f6ff;
 }
 
 .sum-sigma {
   font-weight: 700;
-  color: #3b82f6;
+  color: #34536a;
   font-size: 14px;
   width: 16px;
   flex-shrink: 0;
@@ -2340,10 +2500,10 @@ select {
 
 /* ── Forecast Formula Row ────────────────────────────────── */
 .forecast-formula-row td {
-  background: #fffef0;
+  background: #fffef8;
 }
 .forecast-formula-row .forecast-col-label {
-  background: #fffef0;
+  background: #fffef8;
 }
 .forecast-cell-formula {
   font-weight: 700;
@@ -3497,6 +3657,13 @@ select {
   border: 1.5px solid #e8edf2;
   border-radius: 10px;
   padding: 16px 18px;
+}
+
+/* Biểu đồ trải hết chiều ngang lưới. Dùng `1 / -1` (trải mọi cột hiện có) thay cho
+   `span 2` inline: desktop 2 cột → trải cả 2; mobile 1 cột → chỉ 1, KHÔNG sinh cột
+   ngầm khiến các biểu đồ kế tiếp dính cạnh nhau. */
+.dashboard-chart-box--full {
+  grid-column: 1 / -1;
 }
 
 .dashboard-chart-title {
@@ -5413,6 +5580,245 @@ select {
 .llm-provider-card input { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
 .llm-provider-actions { display: flex; gap: 6px; }
 .btn-primary-sm { border: none; background: #6366f1; color: #fff; border-radius: 6px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+
+/* ============================================================================
+   GIAI ĐOẠN 2 — Hội tụ diện mạo trang Công Nợ (Debt)
+   ----------------------------------------------------------------------------
+   Thay nền gradient/banner màu (inline) bằng kiểu thẻ PHẲNG đồng nhất với các
+   dashboard khác, token hóa. Giữ nguyên dữ liệu/bố cục; chỉ đổi trình bày.
+   Đặt cuối file để thắng thứ tự với các rule cũ.
+   ============================================================================ */
+
+/* Sub-label trong thẻ KPI (thay style inline fontSize/color) */
+.kpi-sub {
+  font-size: 11px;
+  color: var(--color-ink-400);
+  margin-bottom: 4px;
+}
+
+/* Thẻ "cuối kỳ": nhấn bằng vạch trái + màu chữ thay cho nền gradient */
+.kpi-card--total { border-left: 3px solid var(--color-ink-300); }
+.kpi-card--total.kpi-card--receivable { border-left-color: var(--color-info); }
+.kpi-card--total.kpi-card--receivable .kpi-value { color: var(--color-info); }
+.kpi-card--total.kpi-card--payable { border-left-color: var(--color-warning); }
+.kpi-card--total.kpi-card--payable .kpi-value { color: var(--color-warning); }
+
+/* Banner "công nợ ròng": thẻ phẳng thay gradient tím */
+.debt-hero {
+  background: var(--color-ink-0);
+  border: 1px solid var(--color-ink-200);
+  border-radius: var(--radius-xl);
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.debt-hero-main { display: flex; align-items: center; gap: var(--space-4); }
+.debt-hero-icon { font-size: 28px; }
+.debt-hero-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-400);
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+.debt-hero-value { font-size: 28px; font-weight: 700; line-height: 1.2; color: var(--color-ink-900); }
+.debt-hero-side { text-align: right; font-size: 13px; color: var(--color-ink-600); line-height: 1.8; }
+.debt-hero-side strong { color: var(--color-ink-800); }
+
+/* Ghi chú kỳ phân tích: note phẳng trung tính thay nền vàng */
+.dash-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  background: var(--color-ink-50);
+  border: 1px solid var(--color-ink-200);
+  border-radius: var(--radius-lg);
+  padding: 10px 20px;
+  margin-bottom: var(--space-4);
+  font-size: 14px;
+}
+.dash-note-main { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; color: var(--color-ink-800); }
+.dash-note-meta { color: var(--color-ink-400); font-size: 12px; }
+
+/* Điện thoại: lưới 8 thẻ KPI của Debt xếp 1 cột (thắng rule ≤900px = 2 cột) */
+@media (max-width: 768px) {
+  .kpi-row--4col { grid-template-columns: 1fr; }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 3 — Cân đối biểu đồ "tháng + cơ cấu" (Cashflow) trên điện thoại
+   ----------------------------------------------------------------------------
+   Desktop: chiều cao hàng đã token hóa (--chart-stack-h). Trên ≤768px xếp 1 cột
+   và GÁN CHIỀU CAO TƯỜNG MINH cho từng biểu đồ (ResponsiveContainer height=100%
+   cần chiều cao xác định, nếu để hàng auto + flex:1 thì biểu đồ sập về 0).
+   ============================================================================ */
+@media (max-width: 768px) {
+  .chart-monthly-structure {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+  .chart-monthly-structure > .chart-container {
+    height: var(--chart-height-md);
+  }
+  .chart-structure-stack > .chart-container {
+    flex: 0 0 auto;
+    height: var(--chart-height-md);
+  }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 3 — Bộ lọc "Từ/Đến" (Phân tích TC) trên điện thoại
+   ----------------------------------------------------------------------------
+   ≤768px: xếp lưới 2 hàng thẳng cột — nhãn (Từ:/Đến:) | tháng | năm. Ẩn mũi tên
+   "→" (display:none không chiếm ô lưới) để Đến xuống hàng dưới cùng cột với Từ.
+   ============================================================================ */
+@media (max-width: 768px) {
+  .dashboard-filter-bar {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .dashboard-filter-bar .dashboard-filter-arrow { display: none; }
+  .dashboard-filter-bar .filter-select { width: 100%; min-width: 0; }
+}
+
+/* Bộ lọc Dự báo dòng tiền: desktop = flex (như inline cũ), mobile = lưới căn cột.
+   Tab Kế Hoạch (Từ/Đến) → 3 cột; tab Theo Dõi (Năm/Lũy kế) → 2 cột (--2col). */
+.forecast-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+@media (max-width: 768px) {
+  .forecast-filter {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .forecast-filter--2col {
+    grid-template-columns: auto auto;
+  }
+  .forecast-filter .filter-select { width: 100%; min-width: 0; }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 3 — Tab "Số dư quỹ hiện tại" trên điện thoại
+   ----------------------------------------------------------------------------
+   - Banner tổng số dư: xếp dọc, cỡ chữ nhỏ lại cho vừa màn hình.
+   - Bảng "Chi tiết số dư" và biểu đồ "Cơ cấu số dư": mỗi cái một hàng.
+   (.fund-pie-chart đã có min-height:280px nên biểu đồ tròn không sập khi xếp dọc.)
+   ============================================================================ */
+@media (max-width: 768px) {
+  .fund-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: var(--space-4) var(--space-4);
+  }
+  .fund-hero-amount { font-size: 22px; }
+  .fund-hero-sub { font-size: 14px; }
+
+  .fund-split { flex-direction: column; }
+  .fund-split-left { flex: 1 1 auto; }
+  .fund-split-right { flex: 1 1 auto; min-width: 0; }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 5 — Accessibility (WCAG 2.2 AA)
+   ============================================================================ */
+
+/* 2.4.7 Focus Visible — vành focus rõ ràng cho điều hướng bàn phím.
+   Dùng :focus-visible nên CHỈ hiện khi focus bằng bàn phím (Tab), không ảnh
+   hưởng người dùng chuột/chạm. Thắng các rule `outline:none` nhờ specificity. */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+
+/* 2.5.8 Target Size — control hiển thị trên điện thoại có vùng chạm ≥44px. */
+@media (max-width: 768px) {
+  .filter-select,
+  .sidebar-nav-item,
+  .sidebar-submenu-item,
+  .sidebar-tenant-select,
+  .cashflow-tab-btn,
+  .mobile-topbar-burger {
+    min-height: 44px;
+  }
+}
+
+/* ============================================================================
+   GIAI ĐOẠN 4 — Bảng dữ liệu rộng trên điện thoại
+   ----------------------------------------------------------------------------
+   Các grid sửa-trực-tiếp (P&L/Forecast) GIỮ NGUYÊN cấu trúc + chức năng. Trên
+   mobile: cuộn ngang mượt (momentum) và THU HẸP cột nhãn dính để lộ nhiều cột
+   dữ liệu hơn (tên dài tự cắt bằng ellipsis sẵn có). Desktop không đổi.
+   ============================================================================ */
+@media (max-width: 768px) {
+  .forecast-table-wrap,
+  .pl-table-wrap,
+  .data-table-wrap,
+  .pivot-table-wrapper {
+    -webkit-overflow-scrolling: touch;
+  }
+  .forecast-col-label { min-width: 132px; }
+  .pl-th--name,
+  .pl-cell--name { min-width: 148px; max-width: 180px; }
+  .pivot-table .sticky-col { min-width: 120px; }
+}
+
+/* Card-view bảng Giao Dịch (chỉ đọc): desktop dùng <table>, mobile dùng card.
+   Bảng giữ NGUYÊN, chỉ ẩn ở ≤768px; card là phần thêm mới. */
+.tx-cards { display: none; }
+
+.tx-card-group {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-ink-600);
+  padding: var(--space-2) 0 0;
+}
+.tx-card {
+  border: 1px solid var(--color-ink-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tx-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tx-card-head .amount-positive,
+.tx-card-head .amount-negative { font-weight: 700; font-size: 15px; }
+.tx-card-date { font-size: 12px; color: var(--color-ink-400); }
+.tx-card-body { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
+.tx-card-row { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 13px; }
+.tx-card-k { color: var(--color-ink-400); flex-shrink: 0; }
+.tx-card-v { color: var(--color-ink-800); text-align: right; word-break: break-word; }
+.tx-cards-empty { text-align: center; padding: 40px 16px; color: var(--color-ink-400); }
+
+@media (max-width: 768px) {
+  .data-table-wrap > .data-table { display: none; }
+  .tx-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+}
 .btn-ghost-sm { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 .btn-primary-sm:disabled, .btn-ghost-sm:disabled { opacity: 0.5; cursor: default; }
 .llm-test-result { font-size: 12px; color: #475569; }

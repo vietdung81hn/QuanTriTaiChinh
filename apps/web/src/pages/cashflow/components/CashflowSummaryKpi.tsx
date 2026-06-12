@@ -1,4 +1,5 @@
 import type { CashflowSummary } from "../../../types/cashflow";
+import { KpiCard, KpiSkeleton } from "../../../components/ui/KpiCard";
 import { formatVND, formatSign } from "../utils";
 
 type Props = {
@@ -31,42 +32,6 @@ function NetIcon() {
       <path d="M15 9l3-3-3-3" />
       <path d="M8 12h8" />
     </svg>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  icon,
-  iconClass,
-  valueClass,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  iconClass: string;
-  valueClass?: string;
-}) {
-  return (
-    <div className="kpi-card">
-      <div className={`kpi-icon ${iconClass}`}>{icon}</div>
-      <div>
-        <div className="kpi-label">{label}</div>
-        <div className={`kpi-value ${valueClass ?? ""}`}>{value}</div>
-      </div>
-    </div>
-  );
-}
-
-function KpiSkeleton() {
-  return (
-    <div className="kpi-card kpi-skeleton">
-      <div className="skeleton-circle" />
-      <div>
-        <div className="skeleton-line" style={{ width: 80, marginBottom: 8 }} />
-        <div className="skeleton-line" style={{ width: 140 }} />
-      </div>
-    </div>
   );
 }
 

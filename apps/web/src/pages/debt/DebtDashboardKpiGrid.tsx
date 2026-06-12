@@ -15,39 +15,15 @@ type CardSpec = {
 };
 
 function DashKpiCard({ label, sublabel, value, valueClass, highlight }: CardSpec) {
-  if (highlight === "blue") {
-    return (
-      <div
-        className="kpi-card"
-        style={{ background: "linear-gradient(135deg, #1d4ed8, #1e40af)", color: "#fff", flex: 1 }}
-      >
-        <div>
-          <div className="kpi-label" style={{ color: "rgba(255,255,255,0.75)" }}>{label}</div>
-          <div style={{ fontSize: 11, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>{sublabel}</div>
-          <div className="kpi-value" style={{ color: "#fff" }}>{value}</div>
-        </div>
-      </div>
-    );
-  }
-  if (highlight === "orange") {
-    return (
-      <div
-        className="kpi-card"
-        style={{ background: "linear-gradient(135deg, #f97316, #ef4444)", color: "#fff", flex: 1 }}
-      >
-        <div>
-          <div className="kpi-label" style={{ color: "rgba(255,255,255,0.75)" }}>{label}</div>
-          <div style={{ fontSize: 11, color: "rgba(255,255,255,0.55)", marginBottom: 4 }}>{sublabel}</div>
-          <div className="kpi-value" style={{ color: "#fff" }}>{value}</div>
-        </div>
-      </div>
-    );
-  }
+  const cls =
+    "kpi-card" +
+    (highlight === "blue" ? " kpi-card--total kpi-card--receivable" : "") +
+    (highlight === "orange" ? " kpi-card--total kpi-card--payable" : "");
   return (
-    <div className="kpi-card" style={{ flex: 1 }}>
+    <div className={cls}>
       <div>
         <div className="kpi-label">{label}</div>
-        <div style={{ fontSize: 11, color: "#9ca3af", marginBottom: 4 }}>{sublabel}</div>
+        <div className="kpi-sub">{sublabel}</div>
         <div className={`kpi-value ${valueClass ?? ""}`}>{value}</div>
       </div>
     </div>
@@ -56,7 +32,7 @@ function DashKpiCard({ label, sublabel, value, valueClass, highlight }: CardSpec
 
 function SkeletonCard() {
   return (
-    <div className="kpi-card kpi-skeleton" style={{ flex: 1 }}>
+    <div className="kpi-card kpi-skeleton">
       <div>
         <div className="skeleton-line" style={{ width: 100, marginBottom: 8 }} />
         <div className="skeleton-line" style={{ width: 140 }} />

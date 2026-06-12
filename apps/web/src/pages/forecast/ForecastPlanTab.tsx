@@ -703,8 +703,8 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
             <tr>
               {periods.map(({ year, month }) => (
                 <Fragment key={year * 100 + month}>
-                  <th className="forecast-col-sub">KH</th>
-                  <th className="forecast-col-sub">TT</th>
+                  <th className="forecast-col-sub forecast-mstart">KH</th>
+                  <th className="forecast-col-sub forecast-col-sub-tt">TT</th>
                   <th className="forecast-col-sub">CL</th>
                   <th className="forecast-col-sub forecast-col-sub-pct">%</th>
                 </Fragment>
@@ -713,7 +713,7 @@ export function ForecastPlanTab({ startYear, startMonth, endYear, endMonth, tena
             <tr>
               {periods.map(({ year, month }, pi) => (
                 <Fragment key={year * 100 + month}>
-                  <th className="forecast-col-letter">{colToLetter(pi * 2)}</th>
+                  <th className="forecast-col-letter forecast-mstart">{colToLetter(pi * 2)}</th>
                   <th className="forecast-col-letter">{colToLetter(pi * 2 + 1)}</th>
                   <th className="forecast-col-letter"></th>
                   <th className="forecast-col-letter"></th>

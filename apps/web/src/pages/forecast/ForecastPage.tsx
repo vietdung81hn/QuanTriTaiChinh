@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTenant } from "../../lib/TenantContext";
+import { ModuleHeader } from "../../components/ui/ModuleHeader";
 import { ForecastPlanTab } from "./ForecastPlanTab";
 import { ForecastDashboardTab } from "./ForecastDashboardTab";
 
@@ -66,13 +67,12 @@ export function ForecastPage() {
       </div>
 
       {/* Module header */}
-      <div className="module-header">
-        <div>
-          <h1 className="module-header-title">Dự Báo Dòng Tiền</h1>
-          <p className="module-header-sub">Lập kế hoạch và theo dõi dòng tiền theo tháng</p>
-        </div>
+      <ModuleHeader
+        title="Dự Báo Dòng Tiền"
+        subtitle="Lập kế hoạch và theo dõi dòng tiền theo tháng"
+      >
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className={`forecast-filter${activeTab === "dashboard" ? " forecast-filter--2col" : ""}`}>
           {activeTab === "plan" && (
             <>
               <label style={{ fontWeight: 500 }}>Từ:</label>
@@ -91,7 +91,7 @@ export function ForecastPage() {
                 {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
 
-              <label style={{ fontWeight: 500, marginLeft: 4 }}>Đến:</label>
+              <label style={{ fontWeight: 500 }}>Đến:</label>
               <select
                 value={endMonth}
                 onChange={(e) => handleEndChange(endYear, Number(e.target.value))}
@@ -119,7 +119,7 @@ export function ForecastPage() {
               >
                 {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
-              <label style={{ fontWeight: 500, marginLeft: 8 }}>Lũy kế đến:</label>
+              <label style={{ fontWeight: 500 }}>Lũy kế đến:</label>
               <select
                 value={dashMonth}
                 onChange={(e) => setDashMonth(Number(e.target.value))}
@@ -131,7 +131,7 @@ export function ForecastPage() {
             </>
           )}
         </div>
-      </div>
+      </ModuleHeader>
 
       {activeTab === "plan" && (
         <ForecastPlanTab

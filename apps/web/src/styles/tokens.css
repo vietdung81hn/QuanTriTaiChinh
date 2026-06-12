@@ -1,0 +1,105 @@
+/* ============================================================================
+   DESIGN TOKENS — Giai đoạn 0 (nền tảng hệ thống thiết kế)
+   ----------------------------------------------------------------------------
+   Nguồn chân lý DUY NHẤT cho màu / spacing / typography / bo góc / đổ bóng.
+   Giá trị được neo theo UI HIỆN TẠI. Ở GĐ0, token CHƯA được tiêu thụ ở bất kỳ
+   đâu → KHÔNG đổi một pixel nào (regression = 0). Các giai đoạn sau sẽ dần
+   refactor app.css để dùng var(--token) thay cho hex hardcode.
+
+   Quy ước đặt tên tránh đè theme mặc định của Tailwind v4:
+     - Màu trung tính dùng tiền tố --color-ink-* (Tailwind đã có "neutral/slate").
+     - Font-size dùng --fs-*, line-height --lh-*, shadow --shadow-1/2/3 (khác
+       namespace mặc định của Tailwind nên không xung đột).
+   Tiêu chuẩn: W3C Design Tokens, 8-point grid (Material 3), modular scale ~1.25,
+   bảng màu biểu đồ an toàn cho người mù màu (Okabe–Ito tinh chỉnh).
+   ============================================================================ */
+
+:root {
+  /* ----- Màu thương hiệu (primary = xanh #126c57 hiện hành) ----- */
+  --color-primary-50:  #e8f8f0;
+  --color-primary-100: #c9efdd;
+  --color-primary-500: #1a8a6f;
+  --color-primary-600: #126c57; /* brand chính */
+  --color-primary-700: #0e5a48; /* trạng thái hover đậm đang dùng */
+  --color-primary-800: #0a4536;
+
+  /* ----- Trung tính (ink = chữ/viền/nền) ----- */
+  --color-ink-0:   #ffffff;
+  --color-ink-50:  #f7f9fb;
+  --color-ink-100: #eef2f6;
+  --color-ink-200: #dde6ee; /* màu viền phổ biến */
+  --color-ink-300: #d0dae4;
+  --color-ink-400: #94a3b8; /* chữ phụ */
+  --color-ink-600: #5a6f7f;
+  --color-ink-800: #344654; /* chữ chính */
+  --color-ink-900: #17202a; /* tiêu đề / body color hiện tại */
+
+  /* ----- Ngữ nghĩa (semantic) ----- */
+  --color-success: #126c57; /* dương / đạt kế hoạch */
+  --color-danger:  #c0392b; /* âm / vượt chi */
+  --color-warning: #b45309; /* cảnh báo (thay nền vàng inline #fef9c3) */
+  --color-info:    #2c7be5; /* trung tính / net */
+
+  /* ----- Nền app & header bảng (giữ đúng tông hiện tại) ----- */
+  --color-app-bg:       #f0f4f8; /* body background hiện tại */
+  --color-tablehead-bg: #c4dced;
+  --color-tablehead-fg: #17324d;
+  --color-tablehead-bd: #a8c4d9;
+  --color-table-stripe: #eef4fb;
+
+  /* ----- Spacing (hệ 8-point grid: 4·n) ----- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* ----- Typography ----- */
+  --font-body: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --fs-xs:   12px;
+  --fs-sm:   14px;
+  --fs-base: 16px;
+  --fs-lg:   18px;
+  --fs-xl:   20px;
+  --fs-2xl:  24px;
+  --fs-3xl:  30px;
+  --lh-tight:  1.25;
+  --lh-normal: 1.5;
+  --weight-medium:    500;
+  --weight-semibold:  600;
+  --weight-bold:      700;
+  --weight-extrabold: 800;
+
+  /* ----- Bo góc (khớp thang Tailwind mặc định) ----- */
+  --radius-sm:   4px;
+  --radius-md:   6px;
+  --radius-lg:   8px;
+  --radius-xl:   12px;
+  --radius-pill: 999px;
+
+  /* ----- Đổ bóng ----- */
+  --shadow-1: 0 1px 2px rgb(16 24 40 / 0.06);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / 0.10);
+  --shadow-3: 0 8px 24px rgb(16 24 40 / 0.12);
+
+  /* ----- z-index ----- */
+  --z-header:   10;
+  --z-dropdown: 100;
+  --z-drawer:   200;
+  --z-modal:    300;
+
+  /* ----- Biểu đồ (data-viz) ----- */
+  --chart-height-sm: 220px;
+  --chart-height-md: 280px;
+  --chart-height-lg: 360px;
+  --chart-stack-h: 480px; /* chiều cao hàng "biểu đồ tháng + cơ cấu" (Cashflow), giảm từ 580 cho cân đối */
+  --chart-1: #126c57;
+  --chart-2: #2c7be5;
+  --chart-3: #d97706;
+  --chart-4: #7c3aed;
+  --chart-5: #0e9488;
+  --chart-6: #b45309;
+}

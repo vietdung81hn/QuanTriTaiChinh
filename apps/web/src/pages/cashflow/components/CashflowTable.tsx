@@ -119,6 +119,53 @@ export function CashflowTable({ data, loading, error, filter, onPageChange, onRe
     });
   }
 
+  // Card-view cho điện thoại — render từ CÙNG dữ liệu, CSS ẩn bảng/hiện card ở ≤768px.
+  const kv = (k: string, v?: string | null) =>
+    v ? (
+      <div className="tx-card-row">
+        <span className="tx-card-k">{k}</span>
+        <span className="tx-card-v">{v}</span>
+      </div>
+    ) : null;
+  const cards: React.ReactNode[] = [];
+  if (!loading && data && data.total > 0) {
+    let lastG = "";
+    data.items.forEach((tx, i) => {
+      const grp = groupKey(tx.ref_date);
+      if (grp !== lastG) {
+        lastG = grp;
+        cards.push(
+          <div key={`cg-${grp}`} className="tx-card-group">
+            <span className="date-group-icon">📅</span> {grp}
+          </div>
+        );
+      }
+      const isInflow = tx.flow_type === "inflow";
+      cards.push(
+        <div key={`c-${tx.ref_date}-${String(tx.amount)}-${i}`} className="tx-card">
+          <div className="tx-card-head">
+            <span className={`flow-badge flow-badge--${isInflow ? "thu" : "chi"}`}>{isInflow ? "Thu" : "Chi"}</span>
+            <span className={isInflow ? "amount-positive" : "amount-negative"}>
+              {isInflow ? "+" : "-"}{formatVND(tx.amount)}
+            </span>
+          </div>
+          <div className="tx-card-date">{formatDateTime(tx.ref_date)}</div>
+          <div className="tx-card-body">
+            {kv("Danh mục", tx.category_name)}
+            {kv("Quỹ", tx.fund_name)}
+            {kv("Khách hàng", tx.customer_name)}
+            {kv("Nhà cung cấp", tx.supplier_name)}
+            {kv("Hợp đồng", tx.contract_code)}
+            {kv("Hóa đơn", tx.invoice_no)}
+            {kv("Người tạo", tx.created_by)}
+            {kv("Mô tả", tx.description)}
+            {kv("Ghi chú", tx.note)}
+          </div>
+        </div>
+      );
+    });
+  }
+
   return (
     <div className="data-table-wrap">
       <table className="data-table">
@@ -144,6 +191,24 @@ export function CashflowTable({ data, loading, error, filter, onPageChange, onRe
               : rows}
         </tbody>
       </table>
+
+      <div className="tx-cards">
+        {loading ? (
+          Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="tx-card">
+              <div className="skeleton-line" style={{ width: 120, marginBottom: 8 }} />
+              <div className="skeleton-line" />
+            </div>
+          ))
+        ) : cards.length === 0 ? (
+          <div className="tx-cards-empty">
+            <div className="table-empty-icon">📋</div>
+            Chưa có giao dịch nào
+          </div>
+        ) : (
+          cards
+        )}
+      </div>
 
       {total > pageSize && (
         <div className="pagination">

@@ -62,24 +62,12 @@ export function DebtDashboardTab({ year, month, dateFrom, dateTo, q, debtType, s
 
   return (
     <div className="tab-content">
-      <div
-        style={{
-          background: "#fef9c3",
-          border: "1px solid #fde68a",
-          borderRadius: 8,
-          padding: "10px 20px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 16,
-          fontSize: 14,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+      <div className="dash-note">
+        <div className="dash-note-main">
           <span>📅</span>
           <span>Kỳ phân tích: Năm {year}</span>
         </div>
-        <span style={{ color: "#92400e", fontSize: 12 }}>Số liệu tính theo ngày phát sinh hợp đồng</span>
+        <span className="dash-note-meta">Số liệu tính theo ngày phát sinh hợp đồng</span>
       </div>
 
       <DebtDashboardKpiGrid data={dashQuery.data} loading={dashQuery.isLoading} />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTenant } from "../../lib/TenantContext";
+import { ModuleHeader } from "../../components/ui/ModuleHeader";
 import { useSetPageContext } from "../../lib/PageContext";
 import { fetchPlans } from "./api";
 import { BreakEvenTab } from "./BreakEvenTab";
@@ -82,11 +83,10 @@ export function FinancialAnalysisPage() {
         </button>
       </div>
 
-      <div className="module-header">
-        <div>
-          <h1 className="module-header-title">Phân Tích Tài Chính</h1>
-          <p className="module-header-sub">Lập kế hoạch P&amp;L và theo dõi thực hiện</p>
-        </div>
+      <ModuleHeader
+        title="Phân Tích Tài Chính"
+        subtitle={<>Lập kế hoạch P&amp;L và theo dõi thực hiện</>}
+      >
         <div className="dashboard-filter-bar">
           <label>Từ:</label>
           <select className="filter-select" value={fromMonth} onChange={(e) => setFrom(fromYear, Number(e.target.value))}>
@@ -104,7 +104,7 @@ export function FinancialAnalysisPage() {
             {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
-      </div>
+      </ModuleHeader>
 
       {activeTab === "pl" && (
         <PLForecastTab

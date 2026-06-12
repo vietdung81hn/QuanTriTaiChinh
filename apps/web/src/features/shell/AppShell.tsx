@@ -14,7 +14,9 @@ import {
   LayoutDashboard,
   LineChart,
   LogOut,
+  Menu,
   PieChart,
+  Server,
   Shield,
   Sparkles,
   TrendingUp,
@@ -71,6 +73,7 @@ const QUAN_TRI: NavItem[] = [
   { to: "/quan-tri", label: "Bảng Điều Khiển", icon: <LayoutDashboard size={15} />, match: "/quan-tri", internalOnly: true },
   { to: "/users", label: "Quản Lý Quyền", icon: <Shield size={15} />, match: "/users" },
   { to: "/cau-hinh", label: "Cấu Hình", icon: <Database size={15} />, match: "/cau-hinh", requiredAny: ["admin.datasource.manage", "ai_analysis.configure"] },
+  { to: "/huong-dan-trien-khai", label: "Hướng Dẫn Triển Khai", icon: <Server size={15} />, match: "/huong-dan-trien-khai", internalOnly: true },
   { to: "/ho-tro", label: "Bản Quyền và Hỗ Trợ", icon: <HelpCircle size={15} />, disabled: true },
 ];
 
@@ -169,6 +172,10 @@ export function AppShell({ user, onLogout, children }: Props) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.innerWidth <= 1024,
   );
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 768,
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [pageCtx, setPageCtx] = useState<PageContextValue>(null);
   const [charts, setCharts] = useState<Record<string, unknown>>({});
@@ -203,6 +210,17 @@ export function AppShell({ user, onLogout, children }: Props) {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // Mobile (≤768px): chuyển sidebar sang chế độ drawer; thoát mobile thì đóng drawer.
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 768px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (!e.matches) setMobileNavOpen(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
   const location = useLocation();
   const path = location.pathname;
   const isCashflow = path.startsWith("/cashflow");
@@ -215,7 +233,27 @@ export function AppShell({ user, onLogout, children }: Props) {
   const canManageDatasource = user.is_internal_admin || user.permissions.includes("admin.datasource.manage");
   const isQuanTri = path.startsWith("/quan-tri");
   const isCauHinh = path.startsWith("/cau-hinh");
-  const isUserGuide = path.startsWith("/huong-dan");
+  const isUserGuide = path.startsWith("/huong-dan/") || path === "/huong-dan";
+  const isDeploymentGuide = path.startsWith("/huong-dan-trien-khai");
+
+  // Điều hướng tới trang khác → đóng drawer mobile.
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [path]);
+
+  // Khi drawer mobile mở: Esc để đóng + khóa cuộn nền.
+  useEffect(() => {
+    if (!(isMobile && mobileNavOpen)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.classList.add("body-scroll-lock");
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("body-scroll-lock");
+    };
+  }, [isMobile, mobileNavOpen]);
 
   useEffect(() => {
     if (!user.is_internal_admin) return;
@@ -261,9 +299,21 @@ export function AppShell({ user, onLogout, children }: Props) {
         }
       : null;
 
+  // Trên mobile dùng drawer (hiển thị đầy đủ nội dung), bỏ qua chế độ thu gọn desktop.
+  const effectiveCollapsed = !isMobile && sidebarCollapsed;
+  const shellClass =
+    "shell" + (isMobile ? " shell--mobile" : sidebarCollapsed ? " shell--sidebar-collapsed" : "");
+  const sidebarClass =
+    "sidebar" +
+    (isMobile ? " sidebar--mobile" : sidebarCollapsed ? " sidebar--collapsed" : "") +
+    (isMobile && mobileNavOpen ? " sidebar--mobile-open" : "");
+
   return (
-    <div className={`shell${sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`}>
-      <aside className={`sidebar${sidebarCollapsed ? " sidebar--collapsed" : ""}`}>
+    <div className={shellClass}>
+      {isMobile && mobileNavOpen && (
+        <div className="sidebar-scrim" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
+      )}
+      <aside id="app-sidebar" className={sidebarClass}>
         {/* Logo + toggle */}
         <div className="sidebar-logo">
           <div className="sidebar-logo-icon">Q</div>
@@ -292,7 +342,7 @@ export function AppShell({ user, onLogout, children }: Props) {
         {/* HƯỚNG DẪN */}
         <div className="sidebar-section">
           <div className="sidebar-section-label">HƯỚNG DẪN</div>
-          <GuideSubmenu currentPath={path} collapsed={sidebarCollapsed} />
+          <GuideSubmenu currentPath={path} collapsed={effectiveCollapsed} />
         </div>
 
         <div className="sidebar-spacer" />
@@ -375,10 +425,25 @@ export function AppShell({ user, onLogout, children }: Props) {
       </aside>
 
       <main className="content">
+        {isMobile && (
+          <div className="mobile-topbar">
+            <button
+              className="mobile-topbar-burger"
+              type="button"
+              aria-label={mobileNavOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
+              aria-expanded={mobileNavOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              <Menu size={22} />
+            </button>
+            <span className="mobile-topbar-title">QTTC</span>
+          </div>
+        )}
         <CurrentUserContext.Provider value={user}>
         <TenantContext.Provider value={confirmedTenant}>
         <PageContext.Provider value={{ context: pageCtx, setContext: setPageCtx, charts, registerChart, unregisterChart }}>
-        {isUserGuide ? (
+        {isUserGuide || isDeploymentGuide ? (
           children
         ) : (isCashflow || isDebt || isForecast || isFinancial || isFinancialStatements || isMarketing) ? (
           user.is_internal_admin && !confirmedTenant ? (

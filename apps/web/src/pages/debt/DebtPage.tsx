@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useTenant } from "../../lib/TenantContext";
+import { ModuleHeader } from "../../components/ui/ModuleHeader";
 import { DebtFilterBar } from "./DebtFilterBar";
 import { DebtTableTab } from "./DebtTableTab";
 import { DebtDashboardTab } from "./DebtDashboardTab";
@@ -52,12 +53,7 @@ export function DebtPage() {
         ))}
       </div>
 
-      <div className="module-header">
-        <div>
-          <h1 className="module-header-title">Công Nợ</h1>
-          <p className="module-header-sub">Theo dõi công nợ phải thu và phải trả</p>
-        </div>
-      </div>
+      <ModuleHeader title="Công Nợ" subtitle="Theo dõi công nợ phải thu và phải trả" />
 
       {activeTab !== "ke-hoach" && (
         <DebtFilterBar filter={filter} onChange={handleFilterChange} />

@@ -161,7 +161,7 @@ export function PLDashboardTab({ fromYear, fromMonth, toYear, toMonth, tenantId 
       {/* Charts */}
       <div className="dashboard-charts-grid">
         {/* Chart 1: Thu vs Chi vs Net monthly */}
-        <div className="dashboard-chart-box" style={{ gridColumn: "span 2" }}>
+        <div className="dashboard-chart-box dashboard-chart-box--full">
           <div className="dashboard-chart-title">Thu – Chi – Lợi nhuận theo tháng (kế hoạch)</div>
           <ResponsiveContainer width="100%" height={240}>
             <ComposedChart
